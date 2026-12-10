@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16181d">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>현장 사진분류</title>
+<style>
+  :root{
+    --bg:#16181d; --card:#20232b; --card2:#2a2e38; --line:#353a46;
+    --text:#eef0f4; --sub:#9aa1ae; --orange:#ff7a1a; --orange2:#ffb072;
+    --ok:#3ecf8e; --warn:#ffcc4d; --bad:#ff5c5c;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,"Noto Sans KR","Malgun Gothic",sans-serif;}
+  body{padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 24px)}
+  header{position:sticky;top:0;z-index:5;background:var(--bg);
+    display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+  header h1{font-size:18px;margin:0}
+  header h1 span{color:var(--orange)}
+  .status{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--sub)}
+  .dot{width:9px;height:9px;border-radius:50%;background:var(--bad)}
+  .dot.on{background:var(--ok)}
+  main{padding:14px 16px;display:flex;flex-direction:column;gap:14px;max-width:560px;margin:0 auto}
+  .card{background:var(--card);border-radius:16px;padding:14px}
+  .card h2{font-size:15px;margin:0 0 10px;color:var(--sub);font-weight:600}
+  button{font:inherit;color:inherit;border:0;cursor:pointer}
+  .preview{height:240px;border-radius:12px;background:var(--card2);display:flex;align-items:center;justify-content:center;
+    overflow:hidden;color:var(--sub);font-size:14px;position:relative}
+  .preview img{width:100%;height:100%;object-fit:contain}
+  .badge{position:absolute;top:8px;right:8px;background:var(--orange);color:#111;font-weight:700;border-radius:999px;padding:4px 10px;font-size:13px}
+  .row{display:flex;gap:10px;margin-top:10px}
+  .btn{flex:1;padding:15px 10px;border-radius:12px;background:var(--card2);font-size:15px;font-weight:600}
+  .btn.main{background:var(--orange);color:#111;font-size:17px}
+  .btn:active{transform:scale(.98)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .fac{padding:16px 8px;border-radius:12px;background:var(--card2);font-size:15px;font-weight:600;line-height:1.2;
+    border:2px solid transparent;word-break:keep-all}
+  .fac:disabled{opacity:.35}
+  .fac:not(:disabled):active{border-color:var(--orange);background:#3a2a1e}
+  .hint{font-size:13px;color:var(--sub);margin:8px 0 0}
+  input[type=text],input[type=url],textarea{width:100%;background:var(--card2);color:var(--text);border:1px solid var(--line);
+    border-radius:10px;padding:12px;font:inherit;font-size:15px}
+  textarea{min-height:200px}
+  .stat{display:grid;grid-template-columns:7.5em 1fr 4.5em;gap:8px;align-items:center;font-size:14px;margin:7px 0}
+  .bar{height:8px;background:var(--card2);border-radius:99px;overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--orange)}
+  .bar i.full{background:var(--ok)}
+  .num{text-align:right;color:var(--sub);font-variant-numeric:tabular-nums}
+  details summary{cursor:pointer;font-weight:600;color:var(--sub);padding:2px 0}
+  label{display:block;font-size:13px;color:var(--sub);margin:12px 0 6px}
+  .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 20px);transform:translateX(-50%) translateY(150%);
+    background:#f4f5f7;color:#111;border-radius:12px;padding:12px 14px;display:flex;gap:14px;align-items:center;
+    font-size:15px;box-shadow:0 6px 24px rgba(0,0,0,.4);transition:transform .25s;max-width:92vw;z-index:20}
+  .toast.show{transform:translateX(-50%) translateY(0)}
+  .toast span,.toast button{white-space:nowrap}
+  .toast button{color:var(--orange);font-weight:700;background:none;padding:4px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>현장 <span>사진분류</span></h1>
+  <div class="status"><span class="dot" id="netDot"></span><span id="queueText">대기 0장</span></div>
+</header>
+
+<main>
+  <!-- 1. 촬영 -->
+  <section class="card">
+    <div class="preview" id="preview">사진을 찍거나 사진첩에서 골라주세요</div>
+    <div class="row">
+      <button class="btn main" id="btnCamera">📷 촬영</button>
+      <button class="btn" id="btnGallery">🖼 사진첩</button>
+    </div>
+    <input type="file" id="fileCamera" accept="image/*" capture="environment" class="hidden">
+    <input type="file" id="fileGallery" accept="image/*" multiple class="hidden">
+  </section>
+
+  <!-- 2. 시설물 선택 = 저장 -->
+  <section class="card">
+    <h2>시설물 선택 (누르면 바로 저장)</h2>
+    <input type="text" id="memo" placeholder="메모 (선택) 예: 장하역 상선 STA 12+340">
+    <div class="grid" id="facGrid" style="margin-top:10px"></div>
+    <p class="hint">저장한 사진은 인터넷이 연결되면 드라이브 「사진분류APP / 시설물」 폴더로 자동 업로드돼요.</p>
+  </section>
+
+  <!-- 3. 학습용 사진 현황 -->
+  <section class="card">
+    <h2>시설물별 사진 수 (AI 학습 목표 <span id="goalText">20</span>장)</h2>
+    <div id="stats"></div>
+    <div class="row"><button class="btn" id="btnSync">⟳ 지금 업로드</button></div>
+    <p class="hint" id="syncMsg"></p>
+  </section>
+
+  <!-- 4. 설정 -->
+  <section class="card">
+    <details id="settings">
+      <summary>⚙️ 설정</summary>
+      <label>드라이브 연결 주소 (Apps Script 웹앱 URL)</label>
+      <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      <div class="row"><button class="btn" id="btnTest">연결 테스트</button><button class="btn main" id="btnSaveSet">저장</button></div>
+      <label>시설물 목록 (한 줄에 하나, 드라이브 폴더 이름과 같게)</label>
+      <textarea id="facList"></textarea>
+      <p class="hint">목록에 없는 이름은 드라이브에 폴더가 새로 만들어져요.</p>
+    </details>
+  </section>
+</main>
+
+<div class="toast" id="toast"><span id="toastText"></span><button id="toastUndo">되돌리기</button></div>
+
+<script>
+const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
+const GOAL = 20;
+const $ = id => document.getElementById(id);
+
+// ---------- 설정 ----------
+const settings = {
+  get url(){ return localStorage.getItem('scriptUrl') || ''; },
+  set url(v){ localStorage.setItem('scriptUrl', v.trim()); },
+  get facs(){ try{ const a = JSON.parse(localStorage.getItem('facs')); if(Array.isArray(a) && a.length) return a; }catch(e){} return DEFAULT_FAC; },
+  set facs(a){ localStorage.setItem('facs', JSON.stringify(a)); }
+};
+
+// ---------- IndexedDB (폰 안 임시 보관) ----------
+let db;
+function openDB(){
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('photo-app', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('photos', { keyPath: 'id' });
+    r.onsuccess = () => { db = r.result; res(); };
+    r.onerror = () => rej(r.error);
+  });
+}
+function tx(mode, fn){
+  return new Promise((res, rej) => {
+    const t = db.transaction('photos', mode); const s = t.objectStore('photos');
+    let out; const r = fn(s); if (r) r.onsuccess = () => out = r.result;
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error);
+  });
+}
+const putPhoto = p => tx('readwrite', s => s.put(p));
+const delPhoto = id => tx('readwrite', s => s.delete(id));
+const allPhotos = () => tx('readonly', s => s.getAll());
+
+// ---------- 사진 처리 ----------
+let selected = []; // {blob, takenAt}
+
+async function resize(file){
+  const MAX = 1600;
+  let src;
+  try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch(e){ src = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+  const w0 = src.width, h0 = src.height, k = Math.min(1, MAX / Math.max(w0, h0));
+  const c = document.createElement('canvas'); c.width = Math.round(w0 * k); c.height = Math.round(h0 * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+
+async function onFiles(files, fromCamera){
+  if (!files.length) return;
+  $('preview').textContent = '사진 준비 중…';
+  selected = [];
+  for (const f of files){
+    selected.push({ blob: await resize(f), takenAt: fromCamera ? Date.now() : (f.lastModified || Date.now()) });
+  }
+  showPreview();
+}
+
+function showPreview(){
+  const p = $('preview'); p.innerHTML = '';
+  if (!selected.length){ p.textContent = '사진을 찍거나 사진첩에서 골라주세요'; updateFacButtons(); return; }
+  const img = document.createElement('img'); img.src = URL.createObjectURL(selected[0].blob); p.appendChild(img);
+  if (selected.length > 1){ const b = document.createElement('span'); b.className = 'badge'; b.textContent = selected.length + '장'; p.appendChild(b); }
+  updateFacButtons();
+}
+
+function stamp(t){
+  const d = new Date(t), z = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}`;
+}
+
+// ---------- 시설물 버튼 = 저장 ----------
+function renderFacButtons(){
+  const g = $('facGrid'); g.innerHTML = '';
+  settings.facs.forEach(name => {
+    const b = document.createElement('button'); b.className = 'fac'; b.textContent = name;
+    b.onclick = () => saveTo(name); g.appendChild(b);
+  });
+  updateFacButtons();
+}
+function updateFacButtons(){ document.querySelectorAll('.fac').forEach(b => b.disabled = !selected.length); }
+
+let lastSaved = [];
+async function saveTo(fac){
+  if (!selected.length) return;
+  const memo = $('memo').value.trim();
+  lastSaved = [];
+  for (let i = 0; i < selected.length; i++){
+    const s = selected[i];
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    const name = `${fac}_${stamp(s.takenAt)}_${id.slice(-4)}.jpg`;
+    await putPhoto({ id, fac, name, memo, takenAt: s.takenAt, status: 'pending', blob: s.blob });
+    lastSaved.push(id);
+  }
+  toast(`${fac}에 ${selected.length}장 저장`, true);
+  selected = []; $('memo').value = ''; showPreview();
+  await refresh(); sync();
+}
+
+async function undo(){
+  const all = await allPhotos();
+  let n = 0;
+  for (const id of lastSaved){ const p = all.find(x => x.id === id); if (p && p.status === 'pending'){ await delPhoto(id); n++; } }
+  lastSaved = [];
+  toast(n ? `${n}장 저장 취소` : '이미 업로드돼서 취소 못 했어요', false);
+  refresh();
+}
+
+// ---------- 현황 ----------
+async function refresh(){
+  const all = await allPhotos();
+  const pending = all.filter(p => p.status === 'pending').length;
+  $('queueText').textContent = `대기 ${pending}장`;
+  $('netDot').classList.toggle('on', navigator.onLine);
+  const names = [...new Set([...settings.facs, ...all.map(p => p.fac)])];
+  $('stats').innerHTML = names.map(n => {
+    const c = all.filter(p => p.fac === n).length, pct = Math.min(100, c / GOAL * 100);
+    return `<div class="stat"><span>${n}</span><div class="bar"><i class="${c >= GOAL ? 'full' : ''}" style="width:${pct}%"></i></div><span class="num">${c}장</span></div>`;
+  }).join('');
+}
+
+// ---------- 드라이브 업로드 ----------
+function blobToBase64(blob){
+  return new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result.split(',')[1]); r.readAsDataURL(blob); });
+}
+async function post(body){
+  const r = await fetch(settings.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+  return r.json();
+}
+
+let syncing = false;
+async function sync(manual){
+  if (syncing) return;
+  if (!settings.url){ if (manual) msg('설정에서 드라이브 연결 주소를 먼저 넣어주세요.'); return; }
+  if (!navigator.onLine){ if (manual) msg('오프라인이에요. 인터넷이 연결되면 자동으로 올라가요.'); return; }
+  syncing = true;
+  const list = (await allPhotos()).filter(p => p.status === 'pending').sort((a, b) => a.takenAt - b.takenAt);
+  let ok = 0, fail = 0;
+  for (const p of list){
+    msg(`업로드 중… ${ok + fail + 1}/${list.length}`);
+    try{
+      const r = await post({ action: 'upload', facility: p.fac, name: p.name, memo: p.memo, data: await blobToBase64(p.blob) });
+      if (!r.ok) throw new Error(r.error);
+      p.status = 'done'; p.fileId = r.id; delete p.blob; // 올린 사진은 폰 공간 확보를 위해 지움 (기록만 남김)
+      await putPhoto(p); ok++;
+    }catch(e){ fail++; console.warn(e); if (!navigator.onLine) break; }
+    refresh();
+  }
+  syncing = false;
+  if (list.length) msg(fail ? `업로드 ${ok}장 완료, ${fail}장 실패 (다음에 다시 시도해요)` : `업로드 ${ok}장 완료 ✓`);
+  else if (manual) msg('올릴 사진이 없어요.');
+  refresh();
+}
+
+// ---------- 화면 보조 ----------
+let toastTimer;
+function toast(text, canUndo){
+  $('toastText').textContent = text; $('toastUndo').classList.toggle('hidden', !canUndo);
+  $('toast').classList.add('show'); clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => $('toast').classList.remove('show'), 4000);
+}
+function msg(t){ $('syncMsg').textContent = t; }
+
+// ---------- 시작 ----------
+(async function init(){
+  $('goalText').textContent = GOAL;
+  await openDB();
+  $('scriptUrl').value = settings.url;
+  $('facList').value = settings.facs.join('\n');
+  renderFacButtons(); refresh();
+  if (!settings.url) $('settings').open = true;
+
+  $('btnCamera').onclick = () => $('fileCamera').click();
+  $('btnGallery').onclick = () => $('fileGallery').click();
+  $('fileCamera').onchange = e => { onFiles([...e.target.files], true); e.target.value = ''; };
+  $('fileGallery').onchange = e => { onFiles([...e.target.files], false); e.target.value = ''; };
+  $('toastUndo').onclick = undo;
+  $('btnSync').onclick = () => sync(true);
+
+  $('btnSaveSet').onclick = () => {
+    settings.url = $('scriptUrl').value;
+    const list = $('facList').value.split('\n').map(s => s.trim()).filter(Boolean);
+    settings.facs = list.length ? list : DEFAULT_FAC;
+    renderFacButtons(); refresh(); toast('설정 저장됨', false); sync();
+  };
+  $('btnTest').onclick = async () => {
+    settings.url = $('scriptUrl').value;
+    if (!settings.url) return toast('주소를 먼저 넣어주세요', false);
+    toast('연결 확인 중…', false);
+    try{ const r = await post({ action: 'ping' }); toast(r.ok ? `연결 성공 ✓ (${r.root})` : '실패: ' + r.error, false); }
+    catch(e){ toast('연결 실패: 주소나 배포 설정을 확인해주세요', false); }
+  };
+
+  window.addEventListener('online', () => { refresh(); sync(); });
+  window.addEventListener('offline', refresh);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
+  sync();
+
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+})();
+</script>
+</body>
+</html>
