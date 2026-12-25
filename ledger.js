@@ -44,10 +44,8 @@ const Ledger = (() => {
   // ---------- 엑셀 ----------
   // 한 장 = 제목 2행 + (사진 1행 + 항목 4행) x 2, 가로로 사진 2칸 (A:B, C:D)
   async function xlsx(list, project) {
-    const EMU = 12700, KEY = 9, VAL = 37;                  // 열 너비(글자 수)
-    const colPx = w => Math.floor(w * 7 + 5), pairW = (colPx(KEY) + colPx(VAL)) * 9525;
-    const PHOTO_H = 227, rows = [], merges = [], breaks = [], anchors = [], rels = [], media = [];
-    const cx = pairW - 8 * EMU, cy = Math.round(cx * PH / PW);
+    const KEY = 9, VAL = 34;                  // 열 너비(글자 수)
+    const PHOTO_H = 239, rows = [], merges = [], breaks = [], anchors = [], rels = [], media = [];
     const cell = (ref, v, s) => `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
     const addRow = (h, cells) => { const r = rows.length + 1; rows.push(`<row r="${r}" ht="${h}" customHeight="1">${cells(r)}</row>`); return r; };
     const pages = paginate(list); let n = 0;
@@ -63,7 +61,9 @@ const Ledger = (() => {
         for (let k = 0; k < 4; k++) addRow(k === 2 ? 48 : 20, r => pair.map((p, j) => { const [key, v] = rowsOf(p)[k]; return cell(cols[j][0] + r, key, 3) + cell(cols[j][1] + r, v, 2); }).join(''));
         for (let j = 0; j < pair.length; j++) {
           n++;
-          anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${j * 2}</xdr:col><xdr:colOff>${Math.round((pairW - cx) / 2)}</xdr:colOff><xdr:row>${top - 1}</xdr:row><xdr:rowOff>${Math.round((PHOTO_H * EMU - cy) / 2)}</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n}" name="photo${n}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
+          // 사진 칸에 꼭 맞춤 (프로그램마다 열 너비가 조금 달라도 가운데 정렬 유지)
+          const at = (tag, col, row) => `<xdr:${tag}><xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+          anchors.push(`<xdr:twoCellAnchor editAs="oneCell">${at('from', j * 2, top - 1)}${at('to', j * 2 + 2, top)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n}" name="photo${n}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`);
           rels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.jpeg"/>`);
           media.push([`xl/media/image${n}.jpeg`, await bytes(await crop(pair[j].blob))]);
         }
@@ -104,8 +104,13 @@ const Ledger = (() => {
     g.fillText(title, W / 2, 80, W - L * 2);
     if (project) { F(24); g.textAlign = 'left'; g.fillText('공사명 : ' + project, L, 140); }
     g.strokeStyle = '#222'; g.lineWidth = 2;
-    const wrap = (text, max, n) => { const out = ['']; for (const ch of String(text || '')) {
-      if (ch === '\n' || g.measureText(out[out.length - 1] + ch).width > max) out.push(ch === '\n' ? '' : ch); else out[out.length - 1] += ch; }
+    const wrap = (text, max, n) => { const out = [''];
+      for (const word of String(text || '').split(/\s+/)) {
+        const last = out[out.length - 1], joined = last ? last + ' ' + word : word;
+        if (g.measureText(joined).width <= max) { out[out.length - 1] = joined; continue; }
+        if (last) out.push('');
+        for (const ch of word) { if (g.measureText(out[out.length - 1] + ch).width > max) out.push(''); out[out.length - 1] += ch; }
+      }
       if (out.length > n) { out.length = n; out[n - 1] = out[n - 1].slice(0, -1) + '…'; } return out; };
     for (let i = 0; i < photos.length; i++) {
       const p = photos[i], x = L + (i % 2) * (PW + GAP); let y = 170 + Math.floor(i / 2) * (PH + 280);
