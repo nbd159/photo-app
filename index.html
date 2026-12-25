@@ -3,9 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#16181d">
+<meta name="theme-color" content="#0f2240">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
+<script>try{if(localStorage.getItem('theme')==='dark')document.documentElement.dataset.theme='dark'}catch(e){}</script>
 <title>현장 사진분류</title>
 <style>
   :root{
@@ -95,19 +96,33 @@
   dialog img{width:100%;max-height:35vh;object-fit:contain}
   dialog input,dialog select{width:100%;margin-top:8px}
   .hidden{display:none!important}
+  /* 현장 기록 앱과 같은 톤 */
+  :root{--bg:#eef1f6;--card:#fff;--card2:#eef1f6;--line:#e1e6ee;--text:#101828;--sub:#5d6b7e;--orange:#f08c00;--ok:#15803d}
+  header{background:linear-gradient(135deg,#0f2240,#1b3a6b);color:#fff;border:0}
+  header .status{color:#c9d4e6} header .ld-del{background:rgba(255,255,255,.14);color:#fff}
+  .card,.tilecard{box-shadow:0 1px 2px rgba(16,24,40,.06),0 4px 14px rgba(16,24,40,.06)}
+  .btn.main,.chip.on,.tab.on{color:#1b1205}
+  .tilecard{background:var(--card);border-radius:18px;padding:26px 18px;text-align:left;border-left:6px solid var(--orange)}
+  .tilecard .tt{display:flex;justify-content:space-between;align-items:baseline;font-size:18px;font-weight:700;margin:0;font-size:21px}
+  .tilecard i{font-style:normal;font-size:12px;font-weight:500;color:var(--sub)}
+  .toast{background:#101828;color:#fff}
+  #cam{background:#0d1117;color:#fff} #cam .btn,#cam .chip,#cam input{background:#222a36;color:#fff} #cam .btn.main,#cam .chip.on{background:var(--orange);color:#1b1205}
+  :root[data-theme=dark]{--bg:#0d1117;--card:#161c24;--card2:#222a36;--line:#27303c;--text:#e9eef5;--sub:#93a1b3;--orange:#ffa94d;--ok:#4cc38a;color-scheme:dark}
+  :root[data-theme=dark] .toast{background:#f4f5f7;color:#111}
+  .theme{background:rgba(255,255,255,.14);border-radius:10px;padding:6px 9px;font-size:16px}
 </style>
 </head>
 <body>
 <header>
   <button class="ld-del hidden" id="back">‹ 뒤로</button>
   <h1 id="heading">현장 <span>사진</span></h1>
-  <div class="status"><span class="dot" id="netDot"></span><span id="queueText">대기 0장</span></div>
+  <div class="status"><span class="dot" id="netDot"></span><span id="queueText">대기 0장</span><button class="theme" id="btnTheme" aria-label="다크모드 전환">🌙</button></div>
 </header>
 <main>
   <div class="screen" id="s-home">
-    <button class="home main" data-go="shoot">📷 촬영</button>
-    <button class="home" data-go="ledger">📄 사진대지</button>
-    <button class="home" data-go="compare">⇄ 역 비교</button>
+    <button class="tilecard" data-go="shoot"><span class="tt">📷 촬영<i>시설물 고르고 연속 촬영</i></span></button>
+    <button class="tilecard" data-go="ledger"><span class="tt">📄 사진대지<i>역별 사진 · 엑셀 · PDF</i></span></button>
+    <button class="tilecard" data-go="compare"><span class="tt">⇄ 역 비교<i>같은 시설물 나란히</i></span></button>
     <button class="link" data-go="settings">⚙️ 설정</button>
   </div>
 
@@ -188,7 +203,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v2.3 (2026-12-25)';
+const APP_VER = 'v3.0 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -541,6 +556,9 @@ function exportStation(kind){
 
 // ---------- 시작 ----------
 (async function init(){
+  const applyTheme = dark => { document.documentElement.dataset.theme = dark ? 'dark' : ''; $('btnTheme').textContent = dark ? '☀️' : '🌙'; };
+  applyTheme(localStorage.getItem('theme') === 'dark');
+  $('btnTheme').onclick = () => { const dark = document.documentElement.dataset.theme !== 'dark'; localStorage.setItem('theme', dark ? 'dark' : 'light'); applyTheme(dark); };
   $('goalText').textContent = GOAL; $('appVer').textContent = APP_VER;
   await openDB();
   $('scriptUrl').value = settings.url;
