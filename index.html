@@ -61,7 +61,7 @@
   .ld-item{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:8px}
   .ld-item img{width:100%;max-height:200px;object-fit:contain;background:var(--card2);border-radius:10px}
   .ld-check{margin:0;font-size:14px;color:var(--text)}
-  .screen{position:fixed;inset:0;z-index:10;background:var(--bg);overflow:auto;padding-bottom:env(safe-area-inset-bottom)}
+  #cam{position:fixed;inset:0;background:var(--bg);gap:0}
   #cam{display:flex;flex-direction:column;z-index:12}
   #cam video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
   #camInfo{text-align:center;margin:10px}
@@ -74,95 +74,99 @@
   .ld-pair select{width:100%;margin-top:6px}
   textarea.ld-comment{min-height:70px}
   .ver{background:none;padding:0;color:var(--orange);font-size:13px;text-decoration:underline}
+  .screen{display:flex;flex-direction:column;gap:14px}
+  .home{padding:30px 10px;font-size:20px;border-radius:18px;background:var(--card);font-weight:700}
+  .home.main{background:var(--orange);color:#111}
+  .link{background:none;color:var(--sub);padding:8px;font-size:15px}
+  select,input[type=date]{width:100%}
+  .fac.on{border-color:var(--orange)}
+  .chips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+  .chip{white-space:nowrap;padding:10px 14px;border-radius:99px;background:var(--card2);font-size:14px}
+  .chip.on{background:var(--orange);color:#111;font-weight:700}
+  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tile{position:relative}
+  .tile img{width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:10px;display:block}
+  .tile input{position:absolute;top:6px;left:6px;width:28px;height:28px;accent-color:var(--orange)}
+  .tile p{margin:4px 2px;font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bottom{position:sticky;bottom:0;background:var(--bg);padding:8px 0 4px}
+  .bottom .row{margin:0}
+  dialog{background:var(--card);color:var(--text);border:0;border-radius:16px;width:min(92vw,520px);padding:14px}
+  dialog::backdrop{background:rgba(0,0,0,.65)}
+  dialog img{width:100%;max-height:35vh;object-fit:contain}
+  dialog input,dialog select{width:100%;margin-top:8px}
   .hidden{display:none!important}
 </style>
 </head>
 <body>
 <header>
-  <h1>현장 <span>사진분류</span></h1>
+  <button class="ld-del hidden" id="back">‹ 뒤로</button>
+  <h1 id="heading">현장 <span>사진</span></h1>
   <div class="status"><span class="dot" id="netDot"></span><span id="queueText">대기 0장</span></div>
 </header>
-
 <main>
-  <!-- 1. 촬영 -->
-  <section class="card">
-    <div class="preview" id="preview">사진을 찍거나 사진첩에서 골라주세요</div>
-    <div class="row">
-      <button class="btn main" id="btnCamera">📷 촬영</button>
-      <button class="btn" id="btnGallery">🖼 사진첩</button>
-    </div>
-    <input type="file" id="fileCamera" accept="image/*" capture="environment" class="hidden">
-    <input type="file" id="fileGallery" accept="image/*" multiple class="hidden">
-  </section>
+  <div class="screen" id="s-home">
+    <button class="home main" data-go="shoot">📷 촬영</button>
+    <button class="home" data-go="ledger">📄 사진대지</button>
+    <button class="home" data-go="compare">⇄ 역 비교</button>
+    <button class="link" data-go="settings">⚙️ 설정</button>
+  </div>
 
-  <!-- 2. 시설물 선택 = 저장 -->
-  <section class="card">
-    <h2>시설물 선택 (누르면 바로 저장)</h2>
-    <label style="margin-top:0">역</label><select id="station" style="width:100%"></select>
-    <label>작업구분</label>
-    <select id="work" style="width:100%"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select>
-    <p class="hint">역·작업구분은 바꾸기 전까지 다음 사진에도 유지돼요.</p>
-    <div class="grid" id="facGrid" style="margin-top:10px"></div>
-    <p class="hint">저장한 사진은 인터넷이 연결되면 드라이브 「사진분류APP / 시설물」 폴더로 자동 업로드돼요.</p>
-  </section>
-
-  <!-- 연속 촬영 -->
-  <section class="card">
-    <h2>연속 촬영 (위에서 고른 역)</h2>
-    <select id="camFac" style="width:100%"></select>
-    <div class="row"><button class="btn main" id="btnBurst">📸 연속 촬영 시작</button></div>
-  </section>
-
-  <button class="btn main" id="openLedger">📄 사진대지 창 열기</button>
-
-  <!-- 3. 학습용 사진 현황 -->
-  <section class="card">
-    <h2>시설물별 사진 수 (AI 학습 목표 <span id="goalText">20</span>장)</h2>
-    <div id="stats"></div>
-    <div class="row"><button class="btn" id="btnSync">⟳ 지금 업로드</button></div>
-    <p class="hint" id="syncMsg"></p>
-  </section>
-
-  <!-- 4. 설정 -->
-  <section class="card">
-    <details id="settings">
-      <summary>⚙️ 설정</summary>
-      <label>드라이브 연결 주소 (Apps Script 웹앱 URL)</label>
-      <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/.../exec">
-      <div class="row"><button class="btn" id="btnTest">연결 테스트</button><button class="btn main" id="btnSaveSet">저장</button></div>
-      <label>역 목록 (한 줄에 하나)</label>
-      <textarea id="stationList_set" style="min-height:160px"></textarea>
-      <label>시설물 목록 (한 줄에 하나, 드라이브 폴더 이름과 같게)</label>
-      <textarea id="facList"></textarea>
-      <p class="hint">목록에 없는 이름은 드라이브에 폴더가 새로 만들어져요.</p>
-      <p class="hint" style="text-align:right">버전 <span id="appVer"></span> · <button class="ver" id="btnUpdate">최신 버전 받기</button></p>
-    </details>
-  </section>
-</main>
-
-<div class="screen hidden" id="ledger">
-  <header><button class="ld-del" id="ldBack">‹ 뒤로</button><h1>사진<span>대지</span></h1><span style="width:56px"></span></header>
-  <main>
-    <div class="row" style="margin:0"><button class="btn tab" id="tabList">역별 목록</button><button class="btn tab" id="tabCmp">역 비교</button></div>
-    <section class="card" id="paneStations"><div id="stationList"></div></section>
-    <section class="card" id="paneStation">
-      <h2 id="ldName"></h2>
-      <label>제목 (비우면 「역 이름 시공사진」)</label><input type="text" id="ldTitle">
-      <label>양식</label><select id="ldForm" style="width:100%"><option value="2">한 장에 2칸 (번호·위치·내용)</option><option value="4">한 장에 4칸</option></select>
-      <label>공사명 (선택)</label><input type="text" id="project">
-      <label>하단 문구 (선택, 2칸 양식)</label><input type="text" id="note">
-      <label>촬영일 (비우면 전체)</label><input type="date" id="ldDate">
-      <div id="ldList"></div>
-      <div class="row"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div>
+  <div class="screen hidden" id="s-shoot">
+    <section class="card"><h2>역</h2><select id="station"></select>
+      <h2 style="margin-top:12px">작업구분</h2><select id="work"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select></section>
+    <section class="card">
+      <h2 id="facGuide"></h2>
+      <div class="grid" id="facGrid"></div>
+      <div class="row"><button class="btn" id="btnGallery">🖼 사진첩에서 불러오기</button><button class="btn hidden" id="btnCancel">불러오기 취소</button></div>
+      <input type="file" id="fileGallery" accept="image/*" multiple class="hidden">
     </section>
-    <section class="card" id="paneCmp">
-      <div class="row" style="margin:0"><select id="cmpA" style="flex:1"></select><select id="cmpB" style="flex:1"></select></div>
-      <select id="cmpFac" style="width:100%;margin-top:8px"></select>
+  </div>
+
+  <div class="screen hidden" id="s-ledger"><section class="card"><h2>역을 고르세요</h2><div id="stationList"></div></section></div>
+
+  <div class="screen hidden" id="s-station">
+    <div class="chips" id="chips"></div>
+    <div class="tiles" id="tiles"></div>
+    <p class="hint" id="empty"></p>
+    <section class="card"><details><summary>옵션 (제목·공사명·문구·촬영일)</summary>
+      <label>제목 (비우면 「역 이름 시공사진」)</label><input type="text" id="ldTitle">
+      <label>공사명</label><input type="text" id="project">
+      <label>하단 ※ 문구</label><input type="text" id="note">
+      <label>촬영일 (비우면 전체)</label><input type="date" id="ldDate">
+    </details></section>
+    <div class="bottom"><p class="hint" id="pickInfo"></p><div class="row"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div></div>
+  </div>
+
+  <div class="screen hidden" id="s-compare">
+    <section class="card">
+      <div class="row" style="margin:0"><select id="cmpA"></select><select id="cmpB"></select></div>
+      <select id="cmpFac" style="margin-top:8px"></select>
       <div id="cmpList"></div>
       <div class="row"><button class="btn main" id="cmpPdf">비교표 PDF 저장</button></div>
     </section>
-  </main>
-</div>
+  </div>
+
+  <div class="screen hidden" id="s-settings">
+    <section class="card"><h2>시설물별 사진 수 (AI 학습 목표 <span id="goalText">20</span>장)</h2><div id="stats"></div>
+      <div class="row"><button class="btn" id="btnSync">⟳ 지금 업로드</button></div><p class="hint" id="syncMsg"></p></section>
+    <section class="card">
+      <label style="margin-top:0">드라이브 연결 주소 (Apps Script 웹앱 URL)</label>
+      <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/.../exec">
+      <div class="row"><button class="btn" id="btnTest">연결 테스트</button></div>
+      <label>역 목록 (한 줄에 하나)</label><textarea id="stationList_set" style="min-height:160px"></textarea>
+      <label>시설물 목록 (한 줄에 하나, 드라이브 폴더 이름과 같게)</label><textarea id="facList"></textarea>
+      <div class="row"><button class="btn main" id="btnSaveSet">저장</button></div>
+      <p class="hint" style="text-align:right">버전 <span id="appVer"></span> · <button class="ver" id="btnUpdate">최신 버전 받기</button></p>
+    </section>
+  </div>
+</main>
+
+<dialog id="edit">
+  <img id="edImg" alt="">
+  <input type="text" id="edDesc" placeholder="설명">
+  <select id="edStation"></select><select id="edFac"></select>
+  <div class="row"><button class="btn" id="edDel">삭제</button><button class="btn main" id="edOk">완료</button></div>
+</dialog>
 
 <div class="screen hidden" id="cam">
   <video id="camVideo" autoplay playsinline muted></video>
@@ -176,7 +180,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v1.3 (2026-12-25)';
+const APP_VER = 'v2.0 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -225,22 +229,20 @@ async function resize(file){
   return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
 }
 
-async function onFiles(files, fromCamera){
+async function onFiles(files){
   if (!files.length) return;
-  $('preview').textContent = '사진 준비 중…';
-  selected = [];
+  $('facGuide').textContent = '사진 준비 중…';
+  const list = [];
   for (const f of files){
-    selected.push({ blob: await resize(f), takenAt: fromCamera ? Date.now() : (f.lastModified || Date.now()) });
+    try{ list.push({ blob: await resize(f), takenAt: f.lastModified || Date.now() }); }catch(e){ console.warn(e); }
   }
-  showPreview();
+  selected = list; showPicked();
+  if (list.length < files.length) toast(`${files.length - list.length}장은 불러오지 못했어요`, false);
 }
 
-function showPreview(){
-  const p = $('preview'); p.innerHTML = '';
-  if (!selected.length){ p.textContent = '사진을 찍거나 사진첩에서 골라주세요'; updateFacButtons(); return; }
-  const img = document.createElement('img'); img.src = URL.createObjectURL(selected[0].blob); p.appendChild(img);
-  if (selected.length > 1){ const b = document.createElement('span'); b.className = 'badge'; b.textContent = selected.length + '장'; p.appendChild(b); }
-  updateFacButtons();
+function showPicked(){
+  $('facGuide').textContent = selected.length ? `불러온 ${selected.length}장 → 시설물을 누르면 저장` : '시설물을 누르면 카메라가 열려요';
+  $('btnCancel').classList.toggle('hidden', !selected.length);
 }
 
 function stamp(t){
@@ -250,22 +252,17 @@ function stamp(t){
 
 // ---------- 시설물 버튼 = 저장 ----------
 function fillSelects(){
-  for (const [id, list, key] of [['station', settings.stations, 'station'], ['camFac', settings.facs, 'camFac']]){
-    const el = $(id); el.innerHTML = ''; list.forEach(v => el.add(new Option(v, v)));
-    const old = localStorage.getItem(key); el.value = list.includes(old) ? old : list[0];
-    el.onchange = () => localStorage.setItem(key, el.value);
-  }
+  const el = $('station'); el.innerHTML = ''; settings.stations.forEach(v => el.add(new Option(v, v)));
+  const old = localStorage.getItem('station'); el.value = settings.stations.includes(old) ? old : settings.stations[0];
+  el.onchange = () => localStorage.setItem('station', el.value);
 }
 function renderFacButtons(){
   const g = $('facGrid'); g.innerHTML = '';
   settings.facs.forEach(name => {
     const b = document.createElement('button'); b.className = 'fac'; b.textContent = name;
-    b.onclick = () => saveTo(name); g.appendChild(b);
+    b.onclick = () => selected.length ? saveTo(name) : openCam(name); g.appendChild(b);
   });
-  updateFacButtons();
 }
-function updateFacButtons(){ document.querySelectorAll('.fac').forEach(b => b.disabled = !selected.length); }
-
 let lastSaved = [];
 async function addPhoto(fac, blob, takenAt){
   const station = $('station').value, work = $('work').value;
@@ -277,7 +274,7 @@ async function addPhoto(fac, blob, takenAt){
 }
 async function saveTo(fac){
   if (!selected.length) return;
-  const list = selected; selected = []; showPreview(); // 연달아 눌러도 두 번 저장되지 않게
+  const list = selected; selected = []; showPicked(); // 연달아 눌러도 두 번 저장되지 않게
   lastSaved = [];
   for (const s of list) lastSaved.push(await addPhoto(fac, s.blob, s.takenAt));
   toast(`${$('station').value} · ${fac}에 ${list.length}장 저장`, true);
@@ -285,12 +282,15 @@ async function saveTo(fac){
 }
 
 // ---------- 연속 촬영 ----------
-let stream, burst = [], shooting = false;
-function camInfo(){ $('camInfo').textContent = `${$('station').value} · ${$('camFac').value} · ${burst.length}장 저장됨`; }
-async function openCam(){
+let stream, camFac = '', burst = [], shooting = false, opening = false;
+function camInfo(){ $('camInfo').textContent = `${$('station').value} · ${camFac} · ${burst.length}장 저장됨`; }
+async function openCam(fac){
+  if (opening) return;
+  opening = true; camFac = fac;
   try{ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
-  catch(e){ return toast('카메라를 열 수 없어요. 카메라 권한을 확인해주세요', false); }
-  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); camInfo(); history.pushState({ cam: 1 }, '');
+  catch(e){ opening = false; return toast('카메라를 열 수 없어요. 카메라 권한을 확인해주세요', false); }
+  opening = false;
+  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); camInfo(); history.pushState({ s: 'shoot', cam: 1 }, '');
 }
 function closeCam(){
   if (stream) stream.getTracks().forEach(t => t.stop());
@@ -305,7 +305,7 @@ async function shot(){
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
-    burst.push(await addPhoto($('camFac').value, blob, Date.now())); camInfo();
+    burst.push(await addPhoto(camFac, blob, Date.now())); camInfo();
     v.style.opacity = .3; setTimeout(() => v.style.opacity = 1, 120);
   }catch(e){ toast('저장 실패: 폰 저장공간을 확인해주세요', false); }
   shooting = false;
@@ -321,7 +321,7 @@ async function undo(){
   for (const id of lastSaved){ const p = all.find(x => x.id === id); if (p && p.status === 'pending'){ await delPhoto(id); n++; } }
   lastSaved = [];
   toast(n ? `${n}장 저장 취소` : '이미 업로드돼서 취소 못 했어요', false);
-  refresh(); LedgerUI.render();
+  refresh();
   // 업로드 중에 새로 찍은 사진이 있으면 이어서 올림
   if (!fail && (await allPhotos()).some(p => p.status === 'pending')) sync();
 }
@@ -381,47 +381,185 @@ function toast(text, canUndo){
 }
 function msg(t){ $('syncMsg').textContent = t; }
 
+// ---------- 화면 이동 ----------
+let screen = 'home', station = '', facFilter = '', off = new Set(), items = [], rows = [], urls = [], version = 0, editing = null;
+const NONE = '역 미지정';
+const TITLES = { home: '현장 사진', shoot: '촬영', ledger: '사진대지', station: '', compare: '역 비교', settings: '설정' };
+const stationOf = p => settings.stations.includes(p.station) ? p.station : NONE;
+const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+const img = blob => { const i = node('img'); const u = URL.createObjectURL(blob); urls.push(u); i.loading = 'lazy'; i.src = u; return i; };
+const options = (el, list, value) => { el.innerHTML = ''; list.forEach(v => el.add(new Option(v, v))); el.value = list.includes(value) ? value : list[0]; };
+const patch = (id, change) => tx('readwrite', s => { const r = s.get(id); r.onsuccess = () => { if (r.result) s.put({ ...r.result, ...change }); }; });
+
+function show(name){
+  screen = name;
+  for (const n of Object.keys(TITLES)) $('s-' + n).classList.toggle('hidden', n !== name);
+  $('back').classList.toggle('hidden', name === 'home');
+  $('heading').textContent = name === 'station' ? station : TITLES[name];
+  if ($('edit').open) $('edit').close();
+  window.scrollTo(0, 0);
+  if (name === 'compare') fillCompare();
+  draw();
+}
+function go(name){ history.pushState({ s: name, station }, ''); show(name); }
+
+async function draw(){
+  if (!['ledger', 'station', 'compare'].includes(screen)) return;
+  const mine = ++version, all = await allPhotos();
+  if (mine !== version) return;
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  if (screen === 'ledger') drawStations(all); else if (screen === 'station') drawStation(all); else drawCompare(all);
+}
+
+function drawStations(all){
+  const box = $('stationList'); box.innerHTML = '';
+  const names = [...settings.stations]; if (all.some(p => p.blob && stationOf(p) === NONE)) names.push(NONE);
+  for (const name of names){
+    const n = all.filter(p => p.blob && stationOf(p) === name).length;
+    const b = node('button', 'ld-station'); b.append(node('span', '', name), node('span', 'num', n + '장 ›'));
+    b.onclick = () => { station = name; facFilter = ''; off = new Set(); $('ldDate').value = ''; go('station'); };
+    box.appendChild(b);
+  }
+}
+
+// ---------- 역별 사진 ----------
+const titleKey = () => 'title:' + station;
+const titleNow = () => (localStorage.getItem(titleKey()) || '').trim() || (station === NONE ? '시공사진' : station + ' 시공사진');
+const shown = () => items.filter(p => !facFilter || p.fac === facFilter);
+function pickInfo(){ $('pickInfo').textContent = `${facFilter || '전체'} 사진 중 ${shown().filter(p => !off.has(p.id)).length}장 선택`; }
+function drawStation(all){
+  const date = $('ldDate').value, rank = f => { const i = settings.facs.indexOf(f); return i < 0 ? 99 : i; };
+  items = all.filter(p => p.blob && stationOf(p) === station && (!date || Ledger.day(p.takenAt) === date))
+    .sort((a, b) => rank(a.fac) - rank(b.fac) || a.takenAt - b.takenAt);
+  const facs = [...new Set(items.map(p => p.fac))];
+  if (!facs.includes(facFilter)) facFilter = '';
+  const chips = $('chips'); chips.innerHTML = '';
+  for (const f of ['', ...facs]){
+    const c = node('button', 'chip' + (f === facFilter ? ' on' : ''), `${f || '전체'} ${f ? items.filter(p => p.fac === f).length : items.length}`);
+    c.onclick = () => { facFilter = f; draw(); }; chips.appendChild(c);
+  }
+  $('ldTitle').placeholder = titleNow(); $('ldTitle').value = localStorage.getItem(titleKey()) || '';
+  const box = $('tiles'); box.innerHTML = '';
+  for (const p of shown()){
+    const d = node('div', 'tile'), check = node('input'), pic = img(p.blob);
+    check.type = 'checkbox'; check.checked = !off.has(p.id); check.setAttribute('aria-label', '내보내기에 넣기');
+    check.onchange = () => { check.checked ? off.delete(p.id) : off.add(p.id); pickInfo(); };
+    pic.onclick = () => openEdit(p);
+    d.append(pic, check, node('p', '', p.desc || p.fac)); box.appendChild(d);
+  }
+  $('empty').textContent = items.length ? '사진을 누르면 설명을 고칠 수 있어요.' : '사진이 없어요.';
+  pickInfo();
+}
+function openEdit(p){
+  editing = p; $('edImg').src = img(p.blob).src; $('edDesc').value = p.desc || '';
+  options($('edStation'), [...settings.stations, NONE], stationOf(p));
+  options($('edFac'), [...new Set([...settings.facs, p.fac])], p.fac);
+  $('edit').showModal();
+}
+async function closeEdit(){
+  const st = $('edStation').value;
+  await patch(editing.id, { desc: $('edDesc').value, fac: $('edFac').value, station: st === NONE ? '' : st });
+  $('edit').close(); draw();
+}
+
+// ---------- 역 비교 (같은 시설물끼리 찍은 순서대로 짝지음) ----------
+function fillCompare(){
+  const st = settings.stations;
+  options($('cmpA'), st, $('cmpA').value || st[0]); options($('cmpB'), st, $('cmpB').value || st[1]);
+  const f = $('cmpFac'), old = f.value; f.innerHTML = ''; f.add(new Option('전체 시설물', '')); settings.facs.forEach(v => f.add(new Option(v, v))); f.value = old;
+}
+const comments = () => { try { return JSON.parse(localStorage.getItem('comments')) || {}; } catch (e) { return {}; } };
+function drawCompare(all){
+  const a = $('cmpA').value, b = $('cmpB').value, box = $('cmpList'); box.innerHTML = ''; rows = [];
+  if (a === b){ box.appendChild(node('p', 'hint', '서로 다른 역을 골라주세요.')); return; }
+  const facs = $('cmpFac').value ? [$('cmpFac').value] : settings.facs;
+  const of = (st, fac) => all.filter(p => p.blob && p.station === st && p.fac === fac).sort((x, y) => x.takenAt - y.takenAt);
+  for (const fac of facs){
+    const la = of(a, fac), lb = of(b, fac), n = Math.max(la.length, lb.length);
+    for (let i = 0; i < n; i++){
+      const row = { fac, a: la[i], b: lb[i] }, d = node('div', 'ld-item'), pair = node('div', 'ld-pair');
+      d.appendChild(node('h3', '', `${fac} ${i + 1}`));
+      const key = () => `${row.a ? row.a.id : '-'}|${row.b ? row.b.id : '-'}`;
+      const text = node('textarea', 'ld-comment'); text.placeholder = '비교 코멘트';
+      const load = () => { row.comment = comments()[key()] || ''; text.value = row.comment; };
+      text.oninput = () => { row.comment = text.value; const c = comments(); c[key()] = text.value; localStorage.setItem('comments', JSON.stringify(c)); };
+      for (const [side, st, list] of [['a', a, la], ['b', b, lb]]){
+        const cell = node('div'); cell.appendChild(node('p', 'hint', st));
+        if (!row[side]){ cell.appendChild(node('div', 'ld-empty', '사진 없음')); pair.appendChild(cell); continue; }
+        let pic = img(row[side].blob); cell.appendChild(pic);
+        if (list.length > 1){
+          const pick = node('select'); list.forEach((p, k) => pick.add(new Option(`${k + 1}번 사진`, k))); pick.value = i;
+          pick.onchange = () => { row[side] = list[pick.value]; const next = img(row[side].blob); pic.replaceWith(next); pic = next; load(); };
+          cell.appendChild(pick);
+        }
+        pair.appendChild(cell);
+      }
+      load(); d.append(pair, text); box.appendChild(d); rows.push(row);
+    }
+  }
+  if (!rows.length) box.appendChild(node('p', 'hint', '두 역 모두 해당 사진이 없어요.'));
+}
+
+// ---------- 내보내기 ----------
+function download(blob, name){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast('다운로드 폴더에 저장했어요', false);
+}
+async function build(fn, name){
+  toast('만드는 중…', false);
+  try{ download(await fn(), name); }catch(e){ console.warn(e); toast('만들기 실패: ' + e.message, false); }
+}
+function exportStation(kind){
+  const title = titleNow(), list = shown().filter(p => !off.has(p.id)).map(p => ({ ...p, title }));
+  if (!list.length) return toast('넣을 사진이 없어요', false);
+  build(() => Ledger[kind](list, $('project').value.trim(), $('note').value.trim()), `사진대지_${station}_${facFilter || '전체'}.${kind}`);
+}
+
 // ---------- 시작 ----------
 (async function init(){
-  $('goalText').textContent = GOAL;
-  $('appVer').textContent = APP_VER;
-  $('btnUpdate').onclick = async () => {
-    if (!navigator.onLine) return toast('인터넷이 연결된 곳에서 눌러주세요', false);
-    toast('최신 버전 받는 중…', false);
-    try{ // 파일을 모두 새로 받은 뒤에만 다시 열기 (사진은 그대로)
-      await Promise.all(['./', './index.html', './ledger.js', './sw.js'].map(async f => { const r = await fetch(f, { cache: 'reload' }); if (!r.ok) throw new Error(r.status); }));
-      const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update();
-      location.reload();
-    }catch(e){ toast('받지 못했어요. 잠시 후 다시 눌러주세요', false); }
-  };
+  $('goalText').textContent = GOAL; $('appVer').textContent = APP_VER;
   await openDB();
   $('scriptUrl').value = settings.url;
   $('facList').value = settings.facs.join('\n');
-  renderFacButtons(); refresh();
-  LedgerUI.init();
-  fillSelects();
   $('stationList_set').value = settings.stations.join('\n');
+  fillSelects(); renderFacButtons(); showPicked(); refresh();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // 폰이 사진을 임의로 지우지 않게 요청
-  $('btnBurst').onclick = openCam; $('camShot').onclick = shot; $('camClose').onclick = () => history.back();
-  window.addEventListener('popstate', () => { if (!$('cam').classList.contains('hidden')) closeCam(); }); $('camUndo').onclick = undoShot;
-  $('work').value = localStorage.getItem('work') || '설치';
-  $('work').onchange = () => localStorage.setItem('work', $('work').value);
-  if (!settings.url) $('settings').open = true;
 
-  $('btnCamera').onclick = () => $('fileCamera').click();
+  for (const [id, key] of [['work', 'work'], ['project', 'project'], ['note', 'note']]){
+    $(id).value = localStorage.getItem(key) || (id === 'work' ? '설치' : '');
+    $(id).oninput = () => localStorage.setItem(key, $(id).value);
+  }
+  history.replaceState({ s: 'home' }, '');
+  document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
+  $('back').onclick = () => history.back();
+  window.addEventListener('popstate', e => {
+    if (!$('cam').classList.contains('hidden')) return closeCam();
+    const st = e.state || { s: 'home' }; if (st.station) station = st.station; show(st.s);
+  });
+
   $('btnGallery').onclick = () => $('fileGallery').click();
-  $('fileCamera').onchange = e => { onFiles([...e.target.files], true); e.target.value = ''; };
-  $('fileGallery').onchange = e => { onFiles([...e.target.files], false); e.target.value = ''; };
-  $('toastUndo').onclick = undo;
-  $('btnSync').onclick = () => sync(true);
+  $('fileGallery').onchange = e => { onFiles([...e.target.files]); e.target.value = ''; };
+  $('btnCancel').onclick = () => { selected = []; showPicked(); };
+  $('camShot').onclick = shot; $('camUndo').onclick = undoShot; $('camClose').onclick = () => history.back();
+  $('toastUndo').onclick = undo; $('btnSync').onclick = () => sync(true);
+
+  $('ldTitle').oninput = () => localStorage.setItem(titleKey(), $('ldTitle').value);
+  $('ldDate').onchange = () => draw();
+  $('ldXlsx').onclick = () => exportStation('xlsx'); $('ldPdf').onclick = () => exportStation('pdf');
+  $('edOk').onclick = closeEdit;
+  $('edDel').onclick = async () => { if (confirm('이 사진을 폰에서 삭제할까요? (이미 올라간 드라이브 사진은 남아요)')){ await delPhoto(editing.id); $('edit').close(); draw(); refresh(); } };
+  for (const id of ['cmpA', 'cmpB', 'cmpFac']) $(id).onchange = () => draw();
+  $('cmpPdf').onclick = () => { if (!rows.length) return toast('비교할 사진이 없어요', false);
+    build(() => Ledger.compare(rows, $('cmpA').value, $('cmpB').value), `비교_${$('cmpA').value}_${$('cmpB').value}.pdf`); };
 
   $('btnSaveSet').onclick = () => {
     settings.url = $('scriptUrl').value;
     const list = $('facList').value.split('\n').map(s => s.trim()).filter(Boolean);
     settings.facs = list.length ? list : DEFAULT_FAC;
     const st = $('stationList_set').value.split('\n').map(s => s.trim()).filter(Boolean);
-    settings.stations = st.length ? st : DEFAULT_ST; fillSelects();
-    renderFacButtons(); refresh(); toast('설정 저장됨', false); sync();
+    settings.stations = st.length ? st : DEFAULT_ST;
+    fillSelects(); renderFacButtons(); refresh(); toast('설정 저장됨', false); sync();
   };
   $('btnTest').onclick = async () => {
     settings.url = $('scriptUrl').value;
@@ -431,11 +569,20 @@ function msg(t){ $('syncMsg').textContent = t; }
     catch(e){ toast('연결 실패: 주소나 배포 설정을 확인해주세요', false); }
   };
 
+  $('btnUpdate').onclick = async () => {
+    if (!navigator.onLine) return toast('인터넷이 연결된 곳에서 눌러주세요', false);
+    toast('최신 버전 받는 중…', false);
+    try{ // 파일을 모두 새로 받은 뒤에만 다시 열기 (사진은 그대로)
+      await Promise.all(['./', './index.html', './ledger.js', './sw.js'].map(async f => { const r = await fetch(f, { cache: 'reload' }); if (!r.ok) throw new Error(r.status); }));
+      const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update();
+      location.reload();
+    }catch(e){ toast('받지 못했어요. 잠시 후 다시 눌러주세요', false); }
+  };
+
   window.addEventListener('online', () => { refresh(); sync(); });
   window.addEventListener('offline', refresh);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) sync(); });
   sync();
-
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
 })();
 </script>
