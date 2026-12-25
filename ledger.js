@@ -15,10 +15,13 @@ const Ledger = (() => {
     for (const [title, g] of groups) for (let i = 0; i < g.length; i += 4) pages.push({ title, photos: g.slice(i, i + 4) });
     return pages;
   }
-  async function crop(blob) {
+  async function crop(blob, framed) { // framed: 엑셀용 흰 여백 + 테두리
     const bmp = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = PW * 2; c.height = PH * 2;
     const k = Math.max(c.width / bmp.width, c.height / bmp.height);
-    c.getContext('2d').drawImage(bmp, (c.width - bmp.width * k) / 2, (c.height - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+    const g = c.getContext('2d');
+    g.drawImage(bmp, (c.width - bmp.width * k) / 2, (c.height - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+    if (framed) { g.lineWidth = 24; g.strokeStyle = '#fff'; g.strokeRect(12, 12, c.width - 24, c.height - 24);
+      g.lineWidth = 3; g.strokeStyle = '#000'; g.strokeRect(1.5, 1.5, c.width - 3, c.height - 3); }
     return new Promise(res => c.toBlob(res, 'image/jpeg', 0.88));
   }
   const bytes = async b => new Uint8Array(await b.arrayBuffer());
@@ -65,7 +68,7 @@ const Ledger = (() => {
           const at = (tag, col, row) => `<xdr:${tag}><xdr:col>${col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
           anchors.push(`<xdr:twoCellAnchor editAs="oneCell">${at('from', j * 2, top - 1)}${at('to', j * 2 + 2, top)}<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n}" name="photo${n}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`);
           rels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.jpeg"/>`);
-          media.push([`xl/media/image${n}.jpeg`, await bytes(await crop(pair[j].blob))]);
+          media.push([`xl/media/image${n}.jpeg`, await bytes(await crop(pair[j].blob, true))]);
         }
       }
       if (pi < pages.length - 1) breaks.push(rows.length);
