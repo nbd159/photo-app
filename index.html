@@ -113,7 +113,7 @@
 
   <div class="screen hidden" id="s-shoot">
     <section class="card"><h2>역</h2><select id="station"></select>
-      <h2 style="margin-top:12px">작업구분</h2><select id="work"><option>시공전</option><option>시공중</option><option>시공후</option><option>시험</option><option>점검</option></select></section>
+      <h2 style="margin-top:12px">촬영 구분</h2><select id="work"><option>전면</option><option>측면</option><option>후면</option><option>외부</option><option>내부</option><option value="custom">직접 입력</option></select><input type="text" id="workText" class="hidden" placeholder="예: 단자함, 케이블 인입부" style="margin-top:8px"></section>
     <section class="card">
       <h2 id="facGuide"></h2>
       <div class="grid" id="facGrid"></div>
@@ -171,7 +171,7 @@
 
 <dialog id="add">
   <h2 style="margin:0;font-size:16px">촬영할 항목</h2>
-  <select id="addFac"></select><select id="addWork"></select>
+  <select id="addFac"></select><select id="addWork"></select><input type="text" id="addWorkText" class="hidden" placeholder="구분 직접 입력">
   <div class="row"><button class="btn" id="addNo">취소</button><button class="btn main" id="addGo">카메라 열기</button></div>
 </dialog>
 
@@ -187,7 +187,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v2.1 (2026-12-25)';
+const APP_VER = 'v2.2 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -271,9 +271,14 @@ function renderFacButtons(){
   });
 }
 let lastSaved = [];
-async function addPhoto(fac, blob, takenAt, fromStation = $('station').value, fromWork = $('work').value){
+const workValue = () => $('work').value === 'custom' ? $('workText').value.trim() : $('work').value;
+function syncWorkText(){
+  $('workText').classList.toggle('hidden', $('work').value !== 'custom');
+  $('addWorkText').classList.toggle('hidden', $('addWork').value !== 'custom');
+}
+async function addPhoto(fac, blob, takenAt, fromStation = $('station').value, fromWork = workValue()){
   const station = fromStation, work = fromWork;
-  const title = `${station || ''} 시공사진`.trim(), desc = `${fac} ${work}`;
+  const title = `${station || ''} 시공사진`.trim(), desc = `${fac} ${work}`.trim();
   const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
   const name = `${station || '미지정'}_${fac}_${stamp(takenAt)}_${id.slice(-4)}.jpg`;
   await putPhoto({ id, fac, name, station, title, desc, takenAt, status: 'pending', blob });
@@ -290,8 +295,8 @@ async function saveTo(fac){
 
 // ---------- 연속 촬영 ----------
 let stream, camStation = '', camWork = '', camFac = '', burst = [], shooting = false, opening = false;
-function camInfo(){ $('camInfo').textContent = `${camStation || NONE} · ${camFac} · ${camWork} · ${burst.length}장 저장됨`; }
-async function openCam(fac, st = $('station').value, work = $('work').value){
+function camInfo(){ $('camInfo').textContent = `${camStation || NONE} · ${camFac}${camWork ? ' · ' + camWork : ''} · ${burst.length}장 저장됨`; }
+async function openCam(fac, st = $('station').value, work = workValue()){
   if (opening) return;
   opening = true; camFac = fac; camStation = st === NONE ? '' : st; camWork = work;
   try{ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
@@ -536,9 +541,14 @@ function exportStation(kind){
 
   for (const [id, key] of [['work', 'work'], ['project', 'project'], ['note', 'note']]){
     $(id).value = localStorage.getItem(key) || '';
-    if (id === 'work' && !$(id).value) $(id).value = '시공중';
+    if (id === 'work' && !$(id).value) $(id).value = '전면';
     $(id).oninput = () => localStorage.setItem(key, $(id).value);
   }
+  $('workText').value = localStorage.getItem('workText') || '';
+  $('workText').oninput = () => localStorage.setItem('workText', $('workText').value);
+  $('work').oninput = () => { localStorage.setItem('work', $('work').value); syncWorkText(); };
+  $('addWork').onchange = syncWorkText;
+  syncWorkText();
   history.replaceState({ s: 'home' }, '');
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   $('back').onclick = () => history.back();
@@ -559,12 +569,14 @@ function exportStation(kind){
   $('btnAdd').onclick = () => {
     options($('addFac'), settings.facs, facFilter || localStorage.getItem('addFac'));
     $('addWork').innerHTML = $('work').innerHTML; $('addWork').value = $('work').value;
+    $('addWorkText').value = $('workText').value; syncWorkText();
     $('add').showModal();
   };
   $('addNo').onclick = () => $('add').close();
   $('addGo').onclick = () => {
     localStorage.setItem('addFac', $('addFac').value);
     $('work').value = $('addWork').value; localStorage.setItem('work', $('work').value);
+    $('workText').value = $('addWorkText').value; localStorage.setItem('workText', $('workText').value); syncWorkText();
     $('add').close(); off = new Set(); facFilter = ''; $('ldDate').value = '';
     openCam($('addFac').value, station);
   };
