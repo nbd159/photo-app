@@ -112,8 +112,7 @@
   </div>
 
   <div class="screen hidden" id="s-shoot">
-    <section class="card"><h2>역</h2><select id="station"></select>
-      <h2 style="margin-top:12px">촬영 구분</h2><select id="work"><option>전면</option><option>측면</option><option>후면</option><option>외부</option><option>내부</option><option value="custom">직접 입력</option></select><input type="text" id="workText" class="hidden" placeholder="예: 단자함, 케이블 인입부" style="margin-top:8px"></section>
+    <section class="card"><h2>역</h2><select id="station"></select></section>
     <section class="card">
       <h2 id="facGuide"></h2>
       <div class="grid" id="facGrid"></div>
@@ -171,13 +170,15 @@
 
 <dialog id="add">
   <h2 style="margin:0;font-size:16px">촬영할 항목</h2>
-  <select id="addFac"></select><select id="addWork"></select><input type="text" id="addWorkText" class="hidden" placeholder="구분 직접 입력">
+  <select id="addFac"></select>
   <div class="row"><button class="btn" id="addNo">취소</button><button class="btn main" id="addGo">카메라 열기</button></div>
 </dialog>
 
 <div class="screen hidden" id="cam">
   <video id="camVideo" autoplay playsinline muted></video>
   <p id="camInfo"></p>
+  <div class="chips" id="camChips" style="padding:0 16px 10px;flex-shrink:0"></div>
+  <input type="text" id="camText" class="hidden" placeholder="구분 직접 입력 (예: 단자함)" style="margin:0 16px 10px;width:auto">
   <div class="row" style="padding:0 16px 16px"><button class="btn" id="camUndo">방금 것 취소</button><button class="btn main" id="camShot">● 촬영</button><button class="btn" id="camClose">완료</button></div>
 </div>
 
@@ -187,7 +188,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v2.2 (2026-12-25)';
+const APP_VER = 'v2.3 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -271,12 +272,20 @@ function renderFacButtons(){
   });
 }
 let lastSaved = [];
-const workValue = () => $('work').value === 'custom' ? $('workText').value.trim() : $('work').value;
-function syncWorkText(){
-  $('workText').classList.toggle('hidden', $('work').value !== 'custom');
-  $('addWorkText').classList.toggle('hidden', $('addWork').value !== 'custom');
+// 촬영 구분: 카메라 화면에서 장마다 바꿈. 선택한 것을 다시 누르면 해제
+const WORKS = ['전면','측면','후면','외부','내부','직접 입력'];
+let workSel = localStorage.getItem('camWork') || '';
+const workValue = () => workSel === '직접 입력' ? $('camText').value.trim() : WORKS.includes(workSel) ? workSel : '';
+function drawWorks(){
+  const box = $('camChips'); box.innerHTML = '';
+  WORKS.forEach(w => {
+    const b = document.createElement('button'); b.className = 'chip' + (w === workSel ? ' on' : ''); b.textContent = w;
+    b.onclick = () => { workSel = workSel === w ? '' : w; localStorage.setItem('camWork', workSel); drawWorks(); camInfo(); };
+    box.appendChild(b);
+  });
+  $('camText').classList.toggle('hidden', workSel !== '직접 입력');
 }
-async function addPhoto(fac, blob, takenAt, fromStation = $('station').value, fromWork = workValue()){
+async function addPhoto(fac, blob, takenAt, fromStation = $('station').value, fromWork = ''){
   const station = fromStation, work = fromWork;
   const title = `${station || ''} 시공사진`.trim(), desc = `${fac} ${work}`.trim();
   const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
@@ -294,15 +303,15 @@ async function saveTo(fac){
 }
 
 // ---------- 연속 촬영 ----------
-let stream, camStation = '', camWork = '', camFac = '', burst = [], shooting = false, opening = false;
-function camInfo(){ $('camInfo').textContent = `${camStation || NONE} · ${camFac}${camWork ? ' · ' + camWork : ''} · ${burst.length}장 저장됨`; }
-async function openCam(fac, st = $('station').value, work = workValue()){
+let stream, camStation = '', camFac = '', burst = [], shooting = false, opening = false;
+function camInfo(){ $('camInfo').textContent = `${camStation || NONE} · ${camFac}${workValue() ? ' · ' + workValue() : ''} · ${burst.length}장 저장됨`; }
+async function openCam(fac, st = $('station').value){
   if (opening) return;
-  opening = true; camFac = fac; camStation = st === NONE ? '' : st; camWork = work;
+  opening = true; camFac = fac; camStation = st === NONE ? '' : st;
   try{ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
   catch(e){ opening = false; return toast('카메라를 열 수 없어요. 카메라 권한을 확인해주세요', false); }
   opening = false;
-  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); camInfo(); history.pushState({ s: screen, station, cam: 1 }, '');
+  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); drawWorks(); camInfo(); history.pushState({ s: screen, station, cam: 1 }, '');
 }
 function closeCam(){
   if (stream) stream.getTracks().forEach(t => t.stop());
@@ -312,12 +321,13 @@ async function shot(){
   const v = $('camVideo');
   if (shooting || !v.videoWidth) return;
   shooting = true;
+  const work = workValue(); // 누른 순간의 구분
   try{
     const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
-    burst.push(await addPhoto(camFac, blob, Date.now(), camStation, camWork)); camInfo();
+    burst.push(await addPhoto(camFac, blob, Date.now(), camStation, work)); camInfo();
     v.style.opacity = .3; setTimeout(() => v.style.opacity = 1, 120);
   }catch(e){ toast('저장 실패: 폰 저장공간을 확인해주세요', false); }
   shooting = false;
@@ -539,16 +549,12 @@ function exportStation(kind){
   fillSelects(); renderFacButtons(); showPicked(); refresh();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // 폰이 사진을 임의로 지우지 않게 요청
 
-  for (const [id, key] of [['work', 'work'], ['project', 'project'], ['note', 'note']]){
+  for (const [id, key] of [['project', 'project'], ['note', 'note']]){
     $(id).value = localStorage.getItem(key) || '';
-    if (id === 'work' && !$(id).value) $(id).value = '전면';
     $(id).oninput = () => localStorage.setItem(key, $(id).value);
   }
-  $('workText').value = localStorage.getItem('workText') || '';
-  $('workText').oninput = () => localStorage.setItem('workText', $('workText').value);
-  $('work').oninput = () => { localStorage.setItem('work', $('work').value); syncWorkText(); };
-  $('addWork').onchange = syncWorkText;
-  syncWorkText();
+  $('camText').value = localStorage.getItem('camText') || '';
+  $('camText').oninput = () => { localStorage.setItem('camText', $('camText').value); camInfo(); };
   history.replaceState({ s: 'home' }, '');
   document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => go(b.dataset.go));
   $('back').onclick = () => history.back();
@@ -568,15 +574,11 @@ function exportStation(kind){
   $('ldXlsx').onclick = () => exportStation('xlsx'); $('ldPdf').onclick = () => exportStation('pdf');
   $('btnAdd').onclick = () => {
     options($('addFac'), settings.facs, facFilter || localStorage.getItem('addFac'));
-    $('addWork').innerHTML = $('work').innerHTML; $('addWork').value = $('work').value;
-    $('addWorkText').value = $('workText').value; syncWorkText();
     $('add').showModal();
   };
   $('addNo').onclick = () => $('add').close();
   $('addGo').onclick = () => {
     localStorage.setItem('addFac', $('addFac').value);
-    $('work').value = $('addWork').value; localStorage.setItem('work', $('work').value);
-    $('workText').value = $('addWorkText').value; localStorage.setItem('workText', $('workText').value); syncWorkText();
     $('add').close(); off = new Set(); facFilter = ''; $('ldDate').value = '';
     openCam($('addFac').value, station);
   };
