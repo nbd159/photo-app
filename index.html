@@ -110,6 +110,8 @@
   :root[data-theme=dark]{--bg:#0d1117;--card:#161c24;--card2:#222a36;--line:#27303c;--text:#e9eef5;--sub:#93a1b3;--orange:#ffa94d;--ok:#4cc38a;color-scheme:dark}
   :root[data-theme=dark] .toast{background:#f4f5f7;color:#111}
   .theme{background:rgba(255,255,255,.14);border-radius:10px;padding:6px 9px;font-size:16px}
+  .btn.danger{background:#d92d20;color:#fff}
+  .btn.danger:disabled{opacity:.4}
 </style>
 </head>
 <body>
@@ -141,6 +143,7 @@
   <div class="screen hidden" id="s-station">
     <button class="btn main" id="btnAdd">📷 사진 찍어 추가</button>
     <div class="chips" id="chips"></div>
+    <button class="btn" id="btnDelMode">🗑 사진 골라 삭제</button>
     <div class="tiles" id="tiles"></div>
     <p class="hint" id="empty"></p>
     <section class="card"><details><summary>옵션 (제목·공사명·문구·촬영일)</summary>
@@ -149,7 +152,7 @@
       <label>하단 ※ 문구</label><input type="text" id="note">
       <label>촬영일 (비우면 전체)</label><input type="date" id="ldDate">
     </details></section>
-    <div class="bottom"><p class="hint" id="pickInfo"></p><div class="row"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div></div>
+    <div class="bottom"><p class="hint" id="pickInfo"></p><div class="row hidden" id="delRow"><button class="btn" id="delCancel">취소</button><button class="btn danger" id="delGo">선택 삭제</button></div><div class="row" id="expRow"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div></div>
   </div>
 
   <div class="screen hidden" id="s-compare">
@@ -203,7 +206,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v3.0 (2026-12-25)';
+const APP_VER = 'v3.1 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -429,7 +432,7 @@ const options = (el, list, value) => { el.innerHTML = ''; list.forEach(v => el.a
 const patch = (id, change) => tx('readwrite', s => { const r = s.get(id); r.onsuccess = () => { if (r.result) s.put({ ...r.result, ...change }); }; });
 
 function show(name){
-  screen = name;
+  screen = name; delSel = null;
   for (const n of Object.keys(TITLES)) $('s-' + n).classList.toggle('hidden', n !== name);
   $('back').classList.toggle('hidden', name === 'home');
   $('heading').textContent = name === 'station' ? station : TITLES[name];
@@ -464,7 +467,22 @@ function drawStations(all){
 const titleKey = () => 'title:' + station;
 const titleNow = () => (localStorage.getItem(titleKey()) || '').trim() || (station === NONE ? '시공사진' : station + ' 시공사진');
 const shown = () => items.filter(p => !facFilter || p.fac === facFilter);
-function pickInfo(){ $('pickInfo').textContent = `${facFilter || '전체'} 사진 중 ${shown().filter(p => !off.has(p.id)).length}장 선택`; }
+let delSel = null; // null이면 평소 화면, Set이면 삭제할 사진 고르는 중
+function delUI(){
+  const on = !!delSel;
+  $('empty').classList.toggle('hidden', on);
+  $('delRow').classList.toggle('hidden', !on); $('expRow').classList.toggle('hidden', on);
+  $('btnAdd').classList.toggle('hidden', on); $('btnDelMode').classList.toggle('hidden', on || !items.length);
+  if (on){ $('delGo').textContent = `${delSel.size}장 삭제`; $('delGo').disabled = !delSel.size; }
+}
+async function deleteSelected(){
+  const list = items.filter(p => delSel.has(p.id)), wait = list.filter(p => p.status === 'pending').length;
+  if (!list.length) return;
+  if (!confirm(`사진 ${list.length}장을 앱에서 삭제할까요? 되돌릴 수 없어요.` + (wait ? `\n이 중 ${wait}장은 드라이브에 업로드 전이라 완전히 사라져요.` : '') + '\n드라이브에 올라간 사진은 지워지지 않아요.')) return;
+  for (const p of list) await delPhoto(p.id);
+  delSel = null; await refresh(); await draw(); toast(`${list.length}장 삭제했어요`, false);
+}
+function pickInfo(){ if (delSel){ $('pickInfo').textContent = '지울 사진을 눌러 고르세요'; return delUI(); } $('pickInfo').textContent = `${facFilter || '전체'} 사진 중 ${shown().filter(p => !off.has(p.id)).length}장 선택`; }
 function drawStation(all){
   const date = $('ldDate').value, rank = f => { const i = settings.facs.indexOf(f); return i < 0 ? 99 : i; };
   items = all.filter(p => p.blob && stationOf(p) === station && (!date || Ledger.day(p.takenAt) === date))
@@ -474,19 +492,19 @@ function drawStation(all){
   const chips = $('chips'); chips.innerHTML = '';
   for (const f of ['', ...facs]){
     const c = node('button', 'chip' + (f === facFilter ? ' on' : ''), `${f || '전체'} ${f ? items.filter(p => p.fac === f).length : items.length}`);
-    c.onclick = () => { facFilter = f; draw(); }; chips.appendChild(c);
+    c.onclick = () => { facFilter = f; if (delSel) delSel.clear(); draw(); }; chips.appendChild(c);
   }
   $('ldTitle').placeholder = titleNow(); $('ldTitle').value = localStorage.getItem(titleKey()) || '';
   const box = $('tiles'); box.innerHTML = '';
   for (const p of shown()){
     const d = node('div', 'tile'), check = node('input'), pic = img(p.blob);
-    check.type = 'checkbox'; check.checked = !off.has(p.id); check.setAttribute('aria-label', '내보내기에 넣기');
-    check.onchange = () => { check.checked ? off.delete(p.id) : off.add(p.id); pickInfo(); };
-    pic.onclick = () => openEdit(p);
+    check.type = 'checkbox'; check.checked = delSel ? delSel.has(p.id) : !off.has(p.id); check.setAttribute('aria-label', delSel ? '삭제할 사진' : '내보내기에 넣기');
+    check.onchange = () => { if (delSel) check.checked ? delSel.add(p.id) : delSel.delete(p.id); else check.checked ? off.delete(p.id) : off.add(p.id); pickInfo(); };
+    pic.onclick = () => delSel ? check.click() : openEdit(p);
     d.append(pic, check, node('p', '', p.desc || p.fac)); box.appendChild(d);
   }
   $('empty').textContent = items.length ? '사진을 누르면 설명을 고칠 수 있어요.' : '사진이 없어요.';
-  pickInfo();
+  delUI(); pickInfo();
 }
 function openEdit(p){
   editing = p; $('edImg').src = img(p.blob).src; $('edDesc').value = p.desc || '';
@@ -590,6 +608,9 @@ function exportStation(kind){
   $('ldTitle').oninput = () => localStorage.setItem(titleKey(), $('ldTitle').value);
   $('ldDate').onchange = () => draw();
   $('ldXlsx').onclick = () => exportStation('xlsx'); $('ldPdf').onclick = () => exportStation('pdf');
+  $('btnDelMode').onclick = () => { delSel = new Set(); draw(); };
+  $('delCancel').onclick = () => { delSel = null; draw(); };
+  $('delGo').onclick = deleteSelected;
   $('btnAdd').onclick = () => {
     options($('addFac'), settings.facs, facFilter || localStorage.getItem('addFac'));
     $('add').showModal();
