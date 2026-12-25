@@ -261,7 +261,7 @@ const LedgerUI = (() => {
     el('project').value = localStorage.getItem('project') || '';
     el('project').oninput = e => localStorage.setItem('project', e.target.value);
     el('ldDate').onchange = render;
-    el('ldForm').value = localStorage.getItem('form') || '4';
+    el('ldForm').value = localStorage.getItem('form') || '2';
     el('ldForm').onchange = e => localStorage.setItem('form', e.target.value);
     el('note').value = localStorage.getItem('note') || '';
     el('note').oninput = e => localStorage.setItem('note', e.target.value);
