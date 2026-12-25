@@ -5,7 +5,7 @@ const Ledger = (() => {
   const esc = s => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const day = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; };
-  const rowsOf = p => [['시설물명', p.fac], ['위치', p.loc], ['설명', p.desc], ['촬영일', day(p.takenAt)]];
+  const rowsOf = p => [['시설물명', p.fac], ['설명', p.desc], ['촬영일', day(p.takenAt)]];
   const PW = 550, PH = 500; // 사진 칸 비율
   // 제목이 같은 사진끼리 4장씩 묶음 (제목이 바뀌면 새 장)
   function paginate(list) {
@@ -61,7 +61,7 @@ const Ledger = (() => {
         const pair = photos.slice(i, i + 2), cols = [['A','B'], ['C','D']];
         const top = addRow(PHOTO_H, r => pair.map((_, j) => cell(cols[j][0] + r, '', 2) + cell(cols[j][1] + r, '', 2)).join(''));
         pair.forEach((_, j) => merges.push(`${cols[j][0]}${top}:${cols[j][1]}${top}`));
-        for (let k = 0; k < 4; k++) addRow(k === 2 ? 48 : 20, r => pair.map((p, j) => { const [key, v] = rowsOf(p)[k]; return cell(cols[j][0] + r, key, 3) + cell(cols[j][1] + r, v, 2); }).join(''));
+        for (let k = 0; k < 3; k++) addRow(k === 1 ? 48 : 20, r => pair.map((p, j) => { const [key, v] = rowsOf(p)[k]; return cell(cols[j][0] + r, key, 3) + cell(cols[j][1] + r, v, 2); }).join(''));
         for (let j = 0; j < pair.length; j++) {
           n++;
           // 사진 칸에 꼭 맞춤 (프로그램마다 열 너비가 조금 달라도 가운데 정렬 유지)
@@ -172,7 +172,7 @@ const LedgerUI = (() => {
       d.innerHTML = `<label class="ld-check"><input type="checkbox" ${off.has(p.id) ? '' : 'checked'}> 넣기 · ${Ledger.esc(p.fac)}</label><img alt="">`;
       d.querySelector('img').src = URL.createObjectURL(p.blob);
       d.querySelector('input').onchange = e => e.target.checked ? off.delete(p.id) : off.add(p.id);
-      for (const [key, hint] of [['title', '제목 (같은 제목끼리 한 장에 묶음)'], ['loc', '위치'], ['desc', '간단한 설명']]) {
+      for (const [key, hint] of [['title', '제목 (같은 제목끼리 한 장에 묶음)'], ['desc', '간단한 설명']]) {
         const i = document.createElement('input'); i.type = 'text'; i.placeholder = hint; i.value = p[key] || '';
         i.oninput = () => { p[key] = i.value; save(p.id, key, i.value); };
         d.appendChild(i);
