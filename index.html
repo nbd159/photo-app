@@ -73,6 +73,7 @@
   .ld-empty{display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13px}
   .ld-pair select{width:100%;margin-top:6px}
   textarea.ld-comment{min-height:70px}
+  .ver{background:none;padding:0;color:var(--orange);font-size:13px;text-decoration:underline}
   .hidden{display:none!important}
 </style>
 </head>
@@ -134,6 +135,7 @@
       <label>시설물 목록 (한 줄에 하나, 드라이브 폴더 이름과 같게)</label>
       <textarea id="facList"></textarea>
       <p class="hint">목록에 없는 이름은 드라이브에 폴더가 새로 만들어져요.</p>
+      <p class="hint" style="text-align:right">버전 <span id="appVer"></span> · <button class="ver" id="btnUpdate">최신 버전 받기</button></p>
     </details>
   </section>
 </main>
@@ -174,6 +176,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
+const APP_VER = 'v1.3 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -381,6 +384,16 @@ function msg(t){ $('syncMsg').textContent = t; }
 // ---------- 시작 ----------
 (async function init(){
   $('goalText').textContent = GOAL;
+  $('appVer').textContent = APP_VER;
+  $('btnUpdate').onclick = async () => {
+    if (!navigator.onLine) return toast('인터넷이 연결된 곳에서 눌러주세요', false);
+    toast('최신 버전 받는 중…', false);
+    try{ // 파일을 모두 새로 받은 뒤에만 다시 열기 (사진은 그대로)
+      await Promise.all(['./', './index.html', './ledger.js', './sw.js'].map(async f => { const r = await fetch(f, { cache: 'reload' }); if (!r.ok) throw new Error(r.status); }));
+      const reg = await navigator.serviceWorker?.getRegistration(); if (reg) await reg.update();
+      location.reload();
+    }catch(e){ toast('받지 못했어요. 잠시 후 다시 눌러주세요', false); }
+  };
   await openDB();
   $('scriptUrl').value = settings.url;
   $('facList').value = settings.facs.join('\n');
