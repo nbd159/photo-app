@@ -113,7 +113,7 @@
 
   <div class="screen hidden" id="s-shoot">
     <section class="card"><h2>역</h2><select id="station"></select>
-      <h2 style="margin-top:12px">작업구분</h2><select id="work"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select></section>
+      <h2 style="margin-top:12px">작업구분</h2><select id="work"><option>시공전</option><option>시공중</option><option>시공후</option><option>시험</option><option>점검</option></select></section>
     <section class="card">
       <h2 id="facGuide"></h2>
       <div class="grid" id="facGrid"></div>
@@ -125,6 +125,7 @@
   <div class="screen hidden" id="s-ledger"><section class="card"><h2>역을 고르세요</h2><div id="stationList"></div></section></div>
 
   <div class="screen hidden" id="s-station">
+    <button class="btn main" id="btnAdd">📷 사진 찍어 추가</button>
     <div class="chips" id="chips"></div>
     <div class="tiles" id="tiles"></div>
     <p class="hint" id="empty"></p>
@@ -168,6 +169,12 @@
   <div class="row"><button class="btn" id="edDel">삭제</button><button class="btn main" id="edOk">완료</button></div>
 </dialog>
 
+<dialog id="add">
+  <h2 style="margin:0;font-size:16px">촬영할 항목</h2>
+  <select id="addFac"></select><select id="addWork"></select>
+  <div class="row"><button class="btn" id="addNo">취소</button><button class="btn main" id="addGo">카메라 열기</button></div>
+</dialog>
+
 <div class="screen hidden" id="cam">
   <video id="camVideo" autoplay playsinline muted></video>
   <p id="camInfo"></p>
@@ -180,7 +187,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v2.0 (2026-12-25)';
+const APP_VER = 'v2.1 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -264,11 +271,11 @@ function renderFacButtons(){
   });
 }
 let lastSaved = [];
-async function addPhoto(fac, blob, takenAt){
-  const station = $('station').value, work = $('work').value;
-  const title = `${station} 시공사진`, desc = `${fac} ${work === '작업' ? '' : work + ' '}작업`;
+async function addPhoto(fac, blob, takenAt, fromStation = $('station').value, fromWork = $('work').value){
+  const station = fromStation, work = fromWork;
+  const title = `${station || ''} 시공사진`.trim(), desc = `${fac} ${work}`;
   const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-  const name = `${station}_${fac}_${stamp(takenAt)}_${id.slice(-4)}.jpg`;
+  const name = `${station || '미지정'}_${fac}_${stamp(takenAt)}_${id.slice(-4)}.jpg`;
   await putPhoto({ id, fac, name, station, title, desc, takenAt, status: 'pending', blob });
   return id;
 }
@@ -282,19 +289,19 @@ async function saveTo(fac){
 }
 
 // ---------- 연속 촬영 ----------
-let stream, camFac = '', burst = [], shooting = false, opening = false;
-function camInfo(){ $('camInfo').textContent = `${$('station').value} · ${camFac} · ${burst.length}장 저장됨`; }
-async function openCam(fac){
+let stream, camStation = '', camWork = '', camFac = '', burst = [], shooting = false, opening = false;
+function camInfo(){ $('camInfo').textContent = `${camStation || NONE} · ${camFac} · ${camWork} · ${burst.length}장 저장됨`; }
+async function openCam(fac, st = $('station').value, work = $('work').value){
   if (opening) return;
-  opening = true; camFac = fac;
+  opening = true; camFac = fac; camStation = st === NONE ? '' : st; camWork = work;
   try{ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
   catch(e){ opening = false; return toast('카메라를 열 수 없어요. 카메라 권한을 확인해주세요', false); }
   opening = false;
-  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); camInfo(); history.pushState({ s: 'shoot', cam: 1 }, '');
+  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); camInfo(); history.pushState({ s: screen, station, cam: 1 }, '');
 }
 function closeCam(){
   if (stream) stream.getTracks().forEach(t => t.stop());
-  $('cam').classList.add('hidden'); refresh(); sync();
+  $('cam').classList.add('hidden'); refresh(); draw(); sync();
 }
 async function shot(){
   const v = $('camVideo');
@@ -305,7 +312,7 @@ async function shot(){
     c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
     c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
     const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
-    burst.push(await addPhoto(camFac, blob, Date.now())); camInfo();
+    burst.push(await addPhoto(camFac, blob, Date.now(), camStation, camWork)); camInfo();
     v.style.opacity = .3; setTimeout(() => v.style.opacity = 1, 120);
   }catch(e){ toast('저장 실패: 폰 저장공간을 확인해주세요', false); }
   shooting = false;
@@ -397,6 +404,7 @@ function show(name){
   $('back').classList.toggle('hidden', name === 'home');
   $('heading').textContent = name === 'station' ? station : TITLES[name];
   if ($('edit').open) $('edit').close();
+  if ($('add').open) $('add').close();
   window.scrollTo(0, 0);
   if (name === 'compare') fillCompare();
   draw();
@@ -527,7 +535,8 @@ function exportStation(kind){
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // 폰이 사진을 임의로 지우지 않게 요청
 
   for (const [id, key] of [['work', 'work'], ['project', 'project'], ['note', 'note']]){
-    $(id).value = localStorage.getItem(key) || (id === 'work' ? '설치' : '');
+    $(id).value = localStorage.getItem(key) || '';
+    if (id === 'work' && !$(id).value) $(id).value = '시공중';
     $(id).oninput = () => localStorage.setItem(key, $(id).value);
   }
   history.replaceState({ s: 'home' }, '');
@@ -547,6 +556,18 @@ function exportStation(kind){
   $('ldTitle').oninput = () => localStorage.setItem(titleKey(), $('ldTitle').value);
   $('ldDate').onchange = () => draw();
   $('ldXlsx').onclick = () => exportStation('xlsx'); $('ldPdf').onclick = () => exportStation('pdf');
+  $('btnAdd').onclick = () => {
+    options($('addFac'), settings.facs, facFilter || localStorage.getItem('addFac'));
+    $('addWork').innerHTML = $('work').innerHTML; $('addWork').value = $('work').value;
+    $('add').showModal();
+  };
+  $('addNo').onclick = () => $('add').close();
+  $('addGo').onclick = () => {
+    localStorage.setItem('addFac', $('addFac').value);
+    $('work').value = $('addWork').value; localStorage.setItem('work', $('work').value);
+    $('add').close(); off = new Set(); facFilter = ''; $('ldDate').value = '';
+    openCam($('addFac').value, station);
+  };
   $('edOk').onclick = closeEdit;
   $('edDel').onclick = async () => { if (confirm('이 사진을 폰에서 삭제할까요? (이미 올라간 드라이브 사진은 남아요)')){ await delPhoto(editing.id); $('edit').close(); draw(); refresh(); } };
   for (const id of ['cmpA', 'cmpB', 'cmpFac']) $(id).onchange = () => draw();
