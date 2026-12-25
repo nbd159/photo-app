@@ -1,11 +1,26 @@
 // 사진대지: 편집 화면 + 엑셀(.xlsx)·PDF 만들기 (외부 라이브러리 없이 오프라인 동작)
-// A4 세로, 한 장에 사진 2칸
+// A4 세로, 한 장에 사진 4칸(2x2). 사진은 같은 크기로 가운데를 맞춰 자름
 const Ledger = (() => {
   const enc = new TextEncoder();
   const esc = s => String(s ?? '').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '')
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const day = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; };
-  const rowsOf = p => [['제목', p.title], ['위치', p.loc], ['시설물명', p.fac], ['설명', p.desc], ['촬영일', day(p.takenAt)]];
+  const rowsOf = p => [['시설물명', p.fac], ['위치', p.loc], ['설명', p.desc], ['촬영일', day(p.takenAt)]];
+  const PW = 550, PH = 500; // 사진 칸 비율
+  // 제목이 같은 사진끼리 4장씩 묶음 (제목이 바뀌면 새 장)
+  function paginate(list) {
+    const groups = new Map();
+    for (const p of list) { const t = (p.title || '').trim() || '사진대지'; if (!groups.has(t)) groups.set(t, []); groups.get(t).push(p); }
+    const pages = [];
+    for (const [title, g] of groups) for (let i = 0; i < g.length; i += 4) pages.push({ title, photos: g.slice(i, i + 4) });
+    return pages;
+  }
+  async function crop(blob) {
+    const bmp = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = PW * 2; c.height = PH * 2;
+    const k = Math.max(c.width / bmp.width, c.height / bmp.height);
+    c.getContext('2d').drawImage(bmp, (c.width - bmp.width * k) / 2, (c.height - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+    return new Promise(res => c.toBlob(res, 'image/jpeg', 0.88));
+  }
   const bytes = async b => new Uint8Array(await b.arrayBuffer());
 
   // ---------- zip (무압축) ----------
@@ -27,32 +42,33 @@ const Ledger = (() => {
   }
 
   // ---------- 엑셀 ----------
-  // 한 장 = 제목 2행 + (사진 1행 + 항목 5행) x 2
+  // 한 장 = 제목 2행 + (사진 1행 + 항목 4행) x 2, 가로로 사진 2칸 (A:B, C:D)
   async function xlsx(list, project) {
-    const EMU = 12700, COL_A = 14, COL_B = 72;          // 열 너비(글자 수)
-    const colPx = w => Math.floor(w * 7 + 5), sheetW = (colPx(COL_A) + colPx(COL_B)) * 9525;
-    const PHOTO_H = 252, rows = [], merges = [], breaks = [], anchors = [], rels = [], media = [];
+    const EMU = 12700, KEY = 9, VAL = 37;                  // 열 너비(글자 수)
+    const colPx = w => Math.floor(w * 7 + 5), pairW = (colPx(KEY) + colPx(VAL)) * 9525;
+    const PHOTO_H = 227, rows = [], merges = [], breaks = [], anchors = [], rels = [], media = [];
+    const cx = pairW - 8 * EMU, cy = Math.round(cx * PH / PW);
     const cell = (ref, v, s) => `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
     const addRow = (h, cells) => { const r = rows.length + 1; rows.push(`<row r="${r}" ht="${h}" customHeight="1">${cells(r)}</row>`); return r; };
+    const pages = paginate(list); let n = 0;
 
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      if (i % 2 === 0) {
-        let r = addRow(34, r => cell('A' + r, '사 진 대 지', 1) + cell('B' + r, '', 1)); merges.push(`A${r}:B${r}`);
-        r = addRow(20, r => cell('A' + r, project ? '공사명 : ' + project : '', 4) + cell('B' + r, '', 4)); merges.push(`A${r}:B${r}`);
+    for (let pi = 0; pi < pages.length; pi++) {
+      const { title, photos } = pages[pi];
+      let r = addRow(34, r => ['A','B','C','D'].map((c, i) => cell(c + r, i ? '' : title, 1)).join('')); merges.push(`A${r}:D${r}`);
+      r = addRow(20, r => cell('A' + r, project ? '공사명 : ' + project : '', 4)); merges.push(`A${r}:D${r}`);
+      for (let i = 0; i < photos.length; i += 2) {
+        const pair = photos.slice(i, i + 2), cols = [['A','B'], ['C','D']];
+        const top = addRow(PHOTO_H, r => pair.map((_, j) => cell(cols[j][0] + r, '', 2) + cell(cols[j][1] + r, '', 2)).join(''));
+        pair.forEach((_, j) => merges.push(`${cols[j][0]}${top}:${cols[j][1]}${top}`));
+        for (let k = 0; k < 4; k++) addRow(k === 2 ? 48 : 20, r => pair.map((p, j) => { const [key, v] = rowsOf(p)[k]; return cell(cols[j][0] + r, key, 3) + cell(cols[j][1] + r, v, 2); }).join(''));
+        for (let j = 0; j < pair.length; j++) {
+          n++;
+          anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${j * 2}</xdr:col><xdr:colOff>${Math.round((pairW - cx) / 2)}</xdr:colOff><xdr:row>${top - 1}</xdr:row><xdr:rowOff>${Math.round((PHOTO_H * EMU - cy) / 2)}</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n}" name="photo${n}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
+          rels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.jpeg"/>`);
+          media.push([`xl/media/image${n}.jpeg`, await bytes(await crop(pair[j].blob))]);
+        }
       }
-      const r = addRow(PHOTO_H, r => cell('A' + r, '', 2) + cell('B' + r, '', 2)); merges.push(`A${r}:B${r}`);
-      for (const [k, v] of rowsOf(p)) addRow(k === '설명' ? 30 : 18, r => cell('A' + r, k, 3) + cell('B' + r, v, 2));
-      if (i % 2 === 1 && i < list.length - 1) breaks.push(rows.length);
-
-      const bmp = await createImageBitmap(p.blob);
-      const boxW = sheetW - 8 * EMU, boxH = (PHOTO_H - 8) * EMU, k = Math.min(boxW / bmp.width, boxH / bmp.height);
-      const cx = Math.round(bmp.width * k), cy = Math.round(bmp.height * k), n = i + 1;
-      // 사진을 칸 가운데에 배치
-      let x = Math.round((sheetW - cx) / 2), col = 0; const aW = colPx(COL_A) * 9525; if (x >= aW) { col = 1; x -= aW; }
-      anchors.push(`<xdr:oneCellAnchor><xdr:from><xdr:col>${col}</xdr:col><xdr:colOff>${x}</xdr:colOff><xdr:row>${r - 1}</xdr:row><xdr:rowOff>${Math.round((PHOTO_H * EMU - cy) / 2)}</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${n}" name="photo${n}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId${n}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`);
-      rels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image${n}.jpeg"/>`);
-      media.push([`xl/media/image${n}.jpeg`, await bytes(p.blob)]);
+      if (pi < pages.length - 1) breaks.push(rows.length);
     }
 
     const H = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
@@ -67,8 +83,8 @@ const Ledger = (() => {
       ['_rels/.rels', relFile(rel('officeDocument', 'xl/workbook.xml'))],
       ['xl/workbook.xml', `${H}<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${R}"><sheets><sheet name="사진대지" sheetId="1" r:id="rId1"/></sheets></workbook>`],
       ['xl/_rels/workbook.xml.rels', relFile(rel('worksheet', 'worksheets/sheet1.xml') + `<Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/>`)],
-      ['xl/styles.xml', `${H}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="3">${font(10)}${font(20, 1)}${font(10, 1)}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEFF2"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${thin}</border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/>${xf(1,0,0,'center')}${xf(0,0,1,'left')}${xf(2,2,1,'center')}${xf(0,0,0,'left')}</cellXfs></styleSheet>`],
-      ['xl/worksheets/sheet1.xml', `${H}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${R}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="1" width="${COL_A}" customWidth="1"/><col min="2" max="2" width="${COL_B}" customWidth="1"/></cols><sheetData>${rows.join('')}</sheetData><mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.4" bottom="0.4" header="0" footer="0"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>${breaks.length ? `<rowBreaks count="${breaks.length}" manualBreakCount="${breaks.length}">${breaks.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : ''}<drawing r:id="rId1"/></worksheet>`],
+      ['xl/styles.xml', `${H}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="3">${font(11)}${font(20, 1)}${font(10, 1)}</fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEFF2"/></patternFill></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border>${thin}</border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="5"><xf/>${xf(1,0,0,'center')}${xf(0,0,1,'left')}${xf(2,2,1,'center')}${xf(0,0,0,'left')}</cellXfs></styleSheet>`],
+      ['xl/worksheets/sheet1.xml', `${H}<worksheet xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${R}"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols>${[KEY, VAL, KEY, VAL].map((w, i) => `<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.join('')}</sheetData><mergeCells count="${merges.length}">${merges.map(m => `<mergeCell ref="${m}"/>`).join('')}</mergeCells><printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.4" bottom="0.4" header="0" footer="0"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>${breaks.length ? `<rowBreaks count="${breaks.length}" manualBreakCount="${breaks.length}">${breaks.map(b => `<brk id="${b}" max="16383" man="1"/>`).join('')}</rowBreaks>` : ''}<drawing r:id="rId1"/></worksheet>`],
       ['xl/worksheets/_rels/sheet1.xml.rels', relFile(rel('drawing', '../drawings/drawing1.xml'))],
       ['xl/drawings/drawing1.xml', `${H}<xdr:wsDr xmlns:xdr="${NS}drawingml/2006/spreadsheetDrawing" xmlns:a="${NS}drawingml/2006/main" xmlns:r="${R}">${anchors.join('')}</xdr:wsDr>`],
       ['xl/drawings/_rels/drawing1.xml.rels', relFile(rels.join(''))],
@@ -77,33 +93,32 @@ const Ledger = (() => {
   }
 
   // ---------- PDF (페이지를 그림으로 그려 담음: 한글 글꼴 문제 없음) ----------
-  async function drawPage(pair, project) {
-    const W = 1240, H = 1754, L = 70, TW = W - L * 2, KW = 190;
+  async function drawPage({ title, photos }, project) {
+    const W = 1240, H = 1754, L = 60, GAP = 20, KW = 130, VW = PW - KW;
     const c = document.createElement('canvas'); c.width = W; c.height = H;
     const g = c.getContext('2d');
     g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
     g.fillStyle = '#000'; g.textBaseline = 'middle'; g.textAlign = 'center';
     const F = (px, b) => g.font = `${b ? 'bold ' : ''}${px}px "Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif`;
-    F(46, 1); g.fillText('사 진 대 지', W / 2, 85);
-    if (project) { F(24); g.textAlign = 'left'; g.fillText('공사명 : ' + project, L, 145); }
+    let size = 46; F(size, 1); while (size > 28 && g.measureText(title).width > W - L * 2) F(--size, 1);
+    g.fillText(title, W / 2, 80, W - L * 2);
+    if (project) { F(24); g.textAlign = 'left'; g.fillText('공사명 : ' + project, L, 140); }
     g.strokeStyle = '#222'; g.lineWidth = 2;
-    const wrap = (text, max) => { const out = ['']; for (const ch of String(text || '')) {
+    const wrap = (text, max, n) => { const out = ['']; for (const ch of String(text || '')) {
       if (ch === '\n' || g.measureText(out[out.length - 1] + ch).width > max) out.push(ch === '\n' ? '' : ch); else out[out.length - 1] += ch; }
-      if (out.length > 2) { out.length = 2; out[1] = out[1].slice(0, -1) + '…'; } return out; };
-    for (let i = 0; i < pair.length; i++) {
-      const p = pair[i]; let y = 170 + i * 780;
-      const PH = 520; g.strokeRect(L, y, TW, PH);
-      const bmp = await createImageBitmap(p.blob), k = Math.min((TW - 16) / bmp.width, (PH - 16) / bmp.height);
-      g.drawImage(bmp, L + (TW - bmp.width * k) / 2, y + (PH - bmp.height * k) / 2, bmp.width * k, bmp.height * k);
+      if (out.length > n) { out.length = n; out[n - 1] = out[n - 1].slice(0, -1) + '…'; } return out; };
+    for (let i = 0; i < photos.length; i++) {
+      const p = photos[i], x = L + (i % 2) * (PW + GAP); let y = 170 + Math.floor(i / 2) * (PH + 280);
+      g.drawImage(await createImageBitmap(await crop(p.blob)), x, y, PW, PH); g.strokeRect(x, y, PW, PH);
       y += PH;
       for (const [key, v] of rowsOf(p)) {
-        const h = key === '설명' ? 72 : 42;
-        g.fillStyle = '#edeff2'; g.fillRect(L, y, KW, h); g.fillStyle = '#000';
-        g.strokeRect(L, y, KW, h); g.strokeRect(L + KW, y, TW - KW, h);
-        F(22, 1); g.textAlign = 'center'; g.fillText(key, L + KW / 2, y + h / 2);
-        F(22); g.textAlign = 'left';
-        const lines = wrap(v, TW - KW - 30);
-        lines.forEach((t, j) => g.fillText(t, L + KW + 15, y + h / 2 + (j - (lines.length - 1) / 2) * 30));
+        const h = key === '설명' ? 108 : 44;
+        g.fillStyle = '#edeff2'; g.fillRect(x, y, KW, h); g.fillStyle = '#000';
+        g.strokeRect(x, y, KW, h); g.strokeRect(x + KW, y, VW, h);
+        F(23, 1); g.textAlign = 'center'; g.fillText(key, x + KW / 2, y + h / 2);
+        F(24); g.textAlign = 'left';
+        const lines = wrap(v, VW - 24, key === '설명' ? 3 : 1);
+        lines.forEach((t, j) => g.fillText(t, x + KW + 12, y + h / 2 + (j - (lines.length - 1) / 2) * 31));
         y += h;
       }
     }
@@ -111,7 +126,7 @@ const Ledger = (() => {
     return { w: W, h: H, data: await bytes(jpg) };
   }
   async function pdf(list, project) {
-    const pages = []; for (let i = 0; i < list.length; i += 2) pages.push(await drawPage(list.slice(i, i + 2), project));
+    const pages = []; for (const pg of paginate(list)) pages.push(await drawPage(pg, project));
     const parts = [], offs = []; let len = 0;
     const push = x => { const u = typeof x === 'string' ? enc.encode(x) : x; parts.push(u); len += u.length; };
     const obj = (n, body, stream) => { offs[n] = len; push(`${n} 0 obj\n${body}\n`);
@@ -149,7 +164,7 @@ const LedgerUI = (() => {
       d.innerHTML = `<label class="ld-check"><input type="checkbox" ${off.has(p.id) ? '' : 'checked'}> 넣기 · ${Ledger.esc(p.fac)}</label><img alt="">`;
       d.querySelector('img').src = URL.createObjectURL(p.blob);
       d.querySelector('input').onchange = e => e.target.checked ? off.delete(p.id) : off.add(p.id);
-      for (const [key, hint] of [['title', '제목'], ['loc', '위치'], ['desc', '간단한 설명']]) {
+      for (const [key, hint] of [['title', '제목 (같은 제목끼리 한 장에 묶음)'], ['loc', '위치'], ['desc', '간단한 설명']]) {
         const i = document.createElement('input'); i.type = 'text'; i.placeholder = hint; i.value = p[key] || '';
         i.oninput = () => { p[key] = i.value; save(p.id, key, i.value); };
         d.appendChild(i);

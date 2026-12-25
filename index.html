@@ -85,9 +85,10 @@
   <!-- 2. 시설물 선택 = 저장 -->
   <section class="card">
     <h2>시설물 선택 (누르면 바로 저장)</h2>
+    <input type="text" id="title" placeholder="사진대지 제목" style="margin-bottom:8px">
     <input type="text" id="memo" placeholder="위치 예: 장하역 상선 STA 12+340">
     <select id="work" style="margin-top:8px"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select>
-    <p class="hint">위치와 작업구분은 바꾸기 전까지 다음 사진에도 유지돼요.</p>
+    <p class="hint">제목·위치·작업구분은 바꾸기 전까지 다음 사진에도 유지돼요.</p>
     <div class="grid" id="facGrid" style="margin-top:10px"></div>
     <p class="hint">저장한 사진은 인터넷이 연결되면 드라이브 「사진분류APP / 시설물」 폴더로 자동 업로드돼요.</p>
   </section>
@@ -215,7 +216,7 @@ let lastSaved = [];
 async function saveTo(fac){
   if (!selected.length) return;
   const memo = $('memo').value.trim(), work = $('work').value;
-  const title = `${fac} ${work}`, desc = `${memo ? memo + ' ' : ''}${fac} ${work === '작업' ? '' : work + ' '}작업`;
+  const title = $('title').value.trim(), desc = `${memo ? memo + ' ' : ''}${fac} ${work === '작업' ? '' : work + ' '}작업`;
   lastSaved = [];
   for (let i = 0; i < selected.length; i++){
     const s = selected[i];
@@ -303,6 +304,8 @@ function msg(t){ $('syncMsg').textContent = t; }
   $('facList').value = settings.facs.join('\n');
   renderFacButtons(); refresh();
   LedgerUI.init();
+  $('title').value = localStorage.getItem('title') || '';
+  $('title').oninput = () => localStorage.setItem('title', $('title').value);
   $('memo').value = localStorage.getItem('loc') || '';
   $('work').value = localStorage.getItem('work') || '설치';
   $('memo').oninput = () => localStorage.setItem('loc', $('memo').value);
