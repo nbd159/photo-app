@@ -96,7 +96,9 @@
   <section class="card">
     <details id="ledger">
       <summary>📄 사진대지 만들기</summary>
+      <label>양식</label><select id="ldForm" style="width:100%"><option value="4">한 장에 4칸</option><option value="2">한 장에 2칸 (번호·위치·내용)</option></select>
       <label>공사명 (선택)</label><input type="text" id="project">
+      <label>하단 문구 (선택, 2칸 양식)</label><input type="text" id="note">
       <label>촬영일</label><input type="date" id="ldDate">
       <p class="hint" id="ldNote"></p>
       <div id="ldList"></div>
@@ -221,7 +223,7 @@ async function saveTo(fac){
     const s = selected[i];
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
     const name = `${fac}_${stamp(s.takenAt)}_${id.slice(-4)}.jpg`;
-    await putPhoto({ id, fac, name, title, desc, takenAt: s.takenAt, status: 'pending', blob: s.blob });
+    await putPhoto({ id, fac, name, station, title, desc, takenAt: s.takenAt, status: 'pending', blob: s.blob });
     lastSaved.push(id);
   }
   toast(`${fac}에 ${selected.length}장 저장`, true);
