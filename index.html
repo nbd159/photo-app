@@ -152,7 +152,7 @@
       <label>하단 ※ 문구</label><input type="text" id="note">
       <label>촬영일 (비우면 전체)</label><input type="date" id="ldDate">
     </details></section>
-    <div class="bottom"><p class="hint" id="pickInfo"></p><div class="row hidden" id="delRow"><button class="btn" id="delCancel">취소</button><button class="btn danger" id="delGo">선택 삭제</button></div><div class="row" id="expRow"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div></div>
+    <div class="bottom"><p class="hint" id="pickInfo"></p><div class="row hidden" id="delRow"><button class="btn" id="delCancel">취소</button><button class="btn" id="delAll">전체 선택</button><button class="btn danger" id="delGo">선택 삭제</button></div><div class="row" id="expRow"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div></div>
   </div>
 
   <div class="screen hidden" id="s-compare">
@@ -206,7 +206,7 @@
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
-const APP_VER = 'v3.1 (2026-12-25)';
+const APP_VER = 'v3.2 (2026-12-25)';
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -473,7 +473,7 @@ function delUI(){
   $('empty').classList.toggle('hidden', on);
   $('delRow').classList.toggle('hidden', !on); $('expRow').classList.toggle('hidden', on);
   $('btnAdd').classList.toggle('hidden', on); $('btnDelMode').classList.toggle('hidden', on || !items.length);
-  if (on){ $('delGo').textContent = `${delSel.size}장 삭제`; $('delGo').disabled = !delSel.size; }
+  if (on){ $('delAll').textContent = shown().length && shown().every(p => delSel.has(p.id)) ? '전체 해제' : '전체 선택'; $('delGo').textContent = `${delSel.size}장 삭제`; $('delGo').disabled = !delSel.size; }
 }
 async function deleteSelected(){
   const list = items.filter(p => delSel.has(p.id)), wait = list.filter(p => p.status === 'pending').length;
@@ -611,6 +611,10 @@ function exportStation(kind){
   $('btnDelMode').onclick = () => { delSel = new Set(); draw(); };
   $('delCancel').onclick = () => { delSel = null; draw(); };
   $('delGo').onclick = deleteSelected;
+  $('delAll').onclick = () => {
+    const every = shown().every(p => delSel.has(p.id));
+    shown().forEach(p => every ? delSel.delete(p.id) : delSel.add(p.id)); draw();
+  };
   $('btnAdd').onclick = () => {
     options($('addFac'), settings.facs, facFilter || localStorage.getItem('addFac'));
     $('add').showModal();
