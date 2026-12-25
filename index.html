@@ -61,7 +61,19 @@
   .ld-item{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:8px}
   .ld-item img{width:100%;max-height:200px;object-fit:contain;background:var(--card2);border-radius:10px}
   .ld-check{margin:0;font-size:14px;color:var(--text)}
-  .hidden{display:none}
+  .screen{position:fixed;inset:0;z-index:10;background:var(--bg);overflow:auto;padding-bottom:env(safe-area-inset-bottom)}
+  #cam{display:flex;flex-direction:column;z-index:12}
+  #cam video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+  #camInfo{text-align:center;margin:10px}
+  .tab.on{background:var(--orange);color:#111}
+  .ld-station{display:flex;justify-content:space-between;width:100%;background:var(--card2);border-radius:12px;padding:16px;margin:6px 0;font-size:16px;font-weight:600}
+  .ld-del{background:var(--card2);border-radius:10px;padding:10px 12px;font-size:14px}
+  .ld-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .ld-pair img,.ld-empty{width:100%;height:140px;object-fit:contain;background:var(--card2);border-radius:10px}
+  .ld-empty{display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13px}
+  .ld-pair select{width:100%;margin-top:6px}
+  textarea.ld-comment{min-height:70px}
+  .hidden{display:none!important}
 </style>
 </head>
 <body>
@@ -85,26 +97,22 @@
   <!-- 2. 시설물 선택 = 저장 -->
   <section class="card">
     <h2>시설물 선택 (누르면 바로 저장)</h2>
-    <input type="text" id="station" placeholder="역 이름 → 제목 「○○역 시공사진」">
-    <select id="work" style="margin-top:8px"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select>
-    <p class="hint">역 이름·작업구분은 바꾸기 전까지 다음 사진에도 유지돼요.</p>
+    <label style="margin-top:0">역</label><select id="station" style="width:100%"></select>
+    <label>작업구분</label>
+    <select id="work" style="width:100%"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select>
+    <p class="hint">역·작업구분은 바꾸기 전까지 다음 사진에도 유지돼요.</p>
     <div class="grid" id="facGrid" style="margin-top:10px"></div>
     <p class="hint">저장한 사진은 인터넷이 연결되면 드라이브 「사진분류APP / 시설물」 폴더로 자동 업로드돼요.</p>
   </section>
 
-  <!-- 사진대지 -->
+  <!-- 연속 촬영 -->
   <section class="card">
-    <details id="ledger">
-      <summary>📄 사진대지 만들기</summary>
-      <label>양식</label><select id="ldForm" style="width:100%"><option value="4">한 장에 4칸</option><option value="2">한 장에 2칸 (번호·위치·내용)</option></select>
-      <label>공사명 (선택)</label><input type="text" id="project">
-      <label>하단 문구 (선택, 2칸 양식)</label><input type="text" id="note">
-      <label>촬영일</label><input type="date" id="ldDate">
-      <p class="hint" id="ldNote"></p>
-      <div id="ldList"></div>
-      <div class="row"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div>
-    </details>
+    <h2>연속 촬영 (위에서 고른 역)</h2>
+    <select id="camFac" style="width:100%"></select>
+    <div class="row"><button class="btn main" id="btnBurst">📸 연속 촬영 시작</button></div>
   </section>
+
+  <button class="btn main" id="openLedger">📄 사진대지 창 열기</button>
 
   <!-- 3. 학습용 사진 현황 -->
   <section class="card">
@@ -121,6 +129,8 @@
       <label>드라이브 연결 주소 (Apps Script 웹앱 URL)</label>
       <input type="url" id="scriptUrl" placeholder="https://script.google.com/macros/s/.../exec">
       <div class="row"><button class="btn" id="btnTest">연결 테스트</button><button class="btn main" id="btnSaveSet">저장</button></div>
+      <label>역 목록 (한 줄에 하나)</label>
+      <textarea id="stationList_set" style="min-height:160px"></textarea>
       <label>시설물 목록 (한 줄에 하나, 드라이브 폴더 이름과 같게)</label>
       <textarea id="facList"></textarea>
       <p class="hint">목록에 없는 이름은 드라이브에 폴더가 새로 만들어져요.</p>
@@ -128,11 +138,42 @@
   </section>
 </main>
 
+<div class="screen hidden" id="ledger">
+  <header><button class="ld-del" id="ldBack">‹ 뒤로</button><h1>사진<span>대지</span></h1><span style="width:56px"></span></header>
+  <main>
+    <div class="row" style="margin:0"><button class="btn tab" id="tabList">역별 목록</button><button class="btn tab" id="tabCmp">역 비교</button></div>
+    <section class="card" id="paneStations"><div id="stationList"></div></section>
+    <section class="card" id="paneStation">
+      <h2 id="ldName"></h2>
+      <label>제목 (비우면 「역 이름 시공사진」)</label><input type="text" id="ldTitle">
+      <label>양식</label><select id="ldForm" style="width:100%"><option value="2">한 장에 2칸 (번호·위치·내용)</option><option value="4">한 장에 4칸</option></select>
+      <label>공사명 (선택)</label><input type="text" id="project">
+      <label>하단 문구 (선택, 2칸 양식)</label><input type="text" id="note">
+      <label>촬영일 (비우면 전체)</label><input type="date" id="ldDate">
+      <div id="ldList"></div>
+      <div class="row"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div>
+    </section>
+    <section class="card" id="paneCmp">
+      <div class="row" style="margin:0"><select id="cmpA" style="flex:1"></select><select id="cmpB" style="flex:1"></select></div>
+      <select id="cmpFac" style="width:100%;margin-top:8px"></select>
+      <div id="cmpList"></div>
+      <div class="row"><button class="btn main" id="cmpPdf">비교표 PDF 저장</button></div>
+    </section>
+  </main>
+</div>
+
+<div class="screen hidden" id="cam">
+  <video id="camVideo" autoplay playsinline muted></video>
+  <p id="camInfo"></p>
+  <div class="row" style="padding:0 16px 16px"><button class="btn" id="camUndo">방금 것 취소</button><button class="btn main" id="camShot">● 촬영</button><button class="btn" id="camClose">완료</button></div>
+</div>
+
 <div class="toast" id="toast"><span id="toastText"></span><button id="toastUndo">되돌리기</button></div>
 
 <script src="ledger.js"></script>
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
+const DEFAULT_ST = ['차량기지','국제테마파크역','한양대역','목감역','광명역','시흥사거리역','여의도역'];
 const GOAL = 20;
 const $ = id => document.getElementById(id);
 
@@ -141,7 +182,9 @@ const settings = {
   get url(){ return localStorage.getItem('scriptUrl') || ''; },
   set url(v){ localStorage.setItem('scriptUrl', v.trim()); },
   get facs(){ try{ const a = JSON.parse(localStorage.getItem('facs')); if(Array.isArray(a) && a.length) return a; }catch(e){} return DEFAULT_FAC; },
-  set facs(a){ localStorage.setItem('facs', JSON.stringify(a)); }
+  set facs(a){ localStorage.setItem('facs', JSON.stringify(a)); },
+  get stations(){ try{ const a = JSON.parse(localStorage.getItem('stations')); if(Array.isArray(a) && a.length) return a; }catch(e){} return DEFAULT_ST; },
+  set stations(a){ localStorage.setItem('stations', JSON.stringify(a)); }
 };
 
 // ---------- IndexedDB (폰 안 임시 보관) ----------
@@ -203,6 +246,13 @@ function stamp(t){
 }
 
 // ---------- 시설물 버튼 = 저장 ----------
+function fillSelects(){
+  for (const [id, list, key] of [['station', settings.stations, 'station'], ['camFac', settings.facs, 'camFac']]){
+    const el = $(id); el.innerHTML = ''; list.forEach(v => el.add(new Option(v, v)));
+    const old = localStorage.getItem(key); el.value = list.includes(old) ? old : list[0];
+    el.onchange = () => localStorage.setItem(key, el.value);
+  }
+}
 function renderFacButtons(){
   const g = $('facGrid'); g.innerHTML = '';
   settings.facs.forEach(name => {
@@ -214,22 +264,52 @@ function renderFacButtons(){
 function updateFacButtons(){ document.querySelectorAll('.fac').forEach(b => b.disabled = !selected.length); }
 
 let lastSaved = [];
+async function addPhoto(fac, blob, takenAt){
+  const station = $('station').value, work = $('work').value;
+  const title = `${station} 시공사진`, desc = `${fac} ${work === '작업' ? '' : work + ' '}작업`;
+  const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+  const name = `${station}_${fac}_${stamp(takenAt)}_${id.slice(-4)}.jpg`;
+  await putPhoto({ id, fac, name, station, title, desc, takenAt, status: 'pending', blob });
+  return id;
+}
 async function saveTo(fac){
   if (!selected.length) return;
-  const station = $('station').value.trim().replace(/역$/, ''), work = $('work').value;
-  const title = station ? `${station}역 시공사진` : '시공사진', desc = `${fac} ${work === '작업' ? '' : work + ' '}작업`;
+  const list = selected; selected = []; showPreview(); // 연달아 눌러도 두 번 저장되지 않게
   lastSaved = [];
-  for (let i = 0; i < selected.length; i++){
-    const s = selected[i];
-    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
-    const name = `${fac}_${stamp(s.takenAt)}_${id.slice(-4)}.jpg`;
-    await putPhoto({ id, fac, name, station, title, desc, takenAt: s.takenAt, status: 'pending', blob: s.blob });
-    lastSaved.push(id);
-  }
-  toast(`${fac}에 ${selected.length}장 저장`, true);
-  selected = []; showPreview();
+  for (const s of list) lastSaved.push(await addPhoto(fac, s.blob, s.takenAt));
+  toast(`${$('station').value} · ${fac}에 ${list.length}장 저장`, true);
   await refresh(); sync();
-  if ($('ledger').open) LedgerUI.render();
+}
+
+// ---------- 연속 촬영 ----------
+let stream, burst = [], shooting = false;
+function camInfo(){ $('camInfo').textContent = `${$('station').value} · ${$('camFac').value} · ${burst.length}장 저장됨`; }
+async function openCam(){
+  try{ stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1440 } } }); }
+  catch(e){ return toast('카메라를 열 수 없어요. 카메라 권한을 확인해주세요', false); }
+  burst = []; $('camVideo').srcObject = stream; $('cam').classList.remove('hidden'); camInfo(); history.pushState({ cam: 1 }, '');
+}
+function closeCam(){
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  $('cam').classList.add('hidden'); refresh(); sync();
+}
+async function shot(){
+  const v = $('camVideo');
+  if (shooting || !v.videoWidth) return;
+  shooting = true;
+  try{
+    const k = Math.min(1, 1600 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+    c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+    c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+    burst.push(await addPhoto($('camFac').value, blob, Date.now())); camInfo();
+    v.style.opacity = .3; setTimeout(() => v.style.opacity = 1, 120);
+  }catch(e){ toast('저장 실패: 폰 저장공간을 확인해주세요', false); }
+  shooting = false;
+}
+async function undoShot(){
+  const id = burst.pop(); if (!id) return;
+  await delPhoto(id); camInfo();
 }
 
 async function undo(){
@@ -238,8 +318,9 @@ async function undo(){
   for (const id of lastSaved){ const p = all.find(x => x.id === id); if (p && p.status === 'pending'){ await delPhoto(id); n++; } }
   lastSaved = [];
   toast(n ? `${n}장 저장 취소` : '이미 업로드돼서 취소 못 했어요', false);
-  refresh();
-  if ($('ledger').open) LedgerUI.render();
+  refresh(); LedgerUI.render();
+  // 업로드 중에 새로 찍은 사진이 있으면 이어서 올림
+  if (!fail && (await allPhotos()).some(p => p.status === 'pending')) sync();
 }
 
 // ---------- 현황 ----------
@@ -305,9 +386,12 @@ function msg(t){ $('syncMsg').textContent = t; }
   $('facList').value = settings.facs.join('\n');
   renderFacButtons(); refresh();
   LedgerUI.init();
-  $('station').value = localStorage.getItem('station') || '';
+  fillSelects();
+  $('stationList_set').value = settings.stations.join('\n');
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // 폰이 사진을 임의로 지우지 않게 요청
+  $('btnBurst').onclick = openCam; $('camShot').onclick = shot; $('camClose').onclick = () => history.back();
+  window.addEventListener('popstate', () => { if (!$('cam').classList.contains('hidden')) closeCam(); }); $('camUndo').onclick = undoShot;
   $('work').value = localStorage.getItem('work') || '설치';
-  $('station').oninput = () => localStorage.setItem('station', $('station').value);
   $('work').onchange = () => localStorage.setItem('work', $('work').value);
   if (!settings.url) $('settings').open = true;
 
@@ -322,6 +406,8 @@ function msg(t){ $('syncMsg').textContent = t; }
     settings.url = $('scriptUrl').value;
     const list = $('facList').value.split('\n').map(s => s.trim()).filter(Boolean);
     settings.facs = list.length ? list : DEFAULT_FAC;
+    const st = $('stationList_set').value.split('\n').map(s => s.trim()).filter(Boolean);
+    settings.stations = st.length ? st : DEFAULT_ST; fillSelects();
     renderFacButtons(); refresh(); toast('설정 저장됨', false); sync();
   };
   $('btnTest').onclick = async () => {

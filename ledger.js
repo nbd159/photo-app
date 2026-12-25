@@ -46,7 +46,7 @@ const Ledger = (() => {
 
   // 2칸 양식: 번호·위치 / 내용(시설물·설명)
   const num = n => String(n).padStart(3, '0');
-  const place = p => p.station ? p.station + '역' : '';
+  const place = p => p.station || '';
   async function wide(blob) { // 엑셀 2칸: 칸 비율(1.8)의 흰 바탕 가운데에 3:2 사진
     const bmp = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = 1080; c.height = 600;
     const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1080, 600);
@@ -192,10 +192,51 @@ const Ledger = (() => {
     const jpg = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.9));
     return { w: W, h: H, data: await bytes(jpg) };
   }
+  // 역 비교: 한 장에 3쌍 (왼쪽 A역, 오른쪽 B역, 아래 코멘트)
+  async function drawCompare(rows, a, b) {
+    const W = 1240, H = 1754, L = 60, TW = W - L * 2, HW = TW / 2;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.strokeStyle = '#222'; g.lineWidth = 2;
+    g.textBaseline = 'middle'; g.textAlign = 'center';
+    const F = (px, bold) => g.font = `${bold ? 'bold ' : ''}${px}px "Noto Sans KR","Noto Sans CJK KR","Malgun Gothic",sans-serif`;
+    const box = (x, y, w, h, fill) => { if (fill) { g.fillStyle = fill; g.fillRect(x, y, w, h); } g.strokeRect(x, y, w, h); g.fillStyle = '#000'; };
+    g.fillStyle = '#000'; F(40, 1); g.fillText(`${a} · ${b} 시공 비교`, W / 2, 70, TW);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]; let y = 130 + i * 535;
+      box(L, y, TW, 44, '#edeff2'); F(24, 1); g.fillText(r.fac, W / 2, y + 22);
+      y += 44;
+      for (const [j, p, st] of [[0, r.a, a], [1, r.b, b]]) {
+        const x = L + j * HW;
+        box(x, y, HW, 36); F(22, 1); g.fillText(st, x + HW / 2, y + 18);
+        box(x, y + 36, HW, 340);
+        if (p) { const bmp = await createImageBitmap(p.blob), k = Math.min((HW - 12) / bmp.width, 328 / bmp.height);
+          g.drawImage(bmp, x + (HW - bmp.width * k) / 2, y + 42 + (328 - bmp.height * k) / 2, bmp.width * k, bmp.height * k); bmp.close(); }
+        else { F(24); g.fillText('사진 없음', x + HW / 2, y + 206); }
+      }
+      y += 376;
+      box(L, y, 140, 90, '#edeff2'); box(L + 140, y, TW - 140, 90); F(22, 1); g.fillText('코멘트', L + 70, y + 45);
+      F(22); g.textAlign = 'left'; const lines = [''];
+      for (const ch of r.comment || '') { if (ch === '\n' || g.measureText(lines[lines.length - 1] + ch).width > TW - 170) lines.push(ch === '\n' ? '' : ch); else lines[lines.length - 1] += ch; }
+      if (lines.length > 3) { lines.length = 3; lines[2] = lines[2].slice(0, -1) + '…'; }
+      lines.forEach((t, k) => g.fillText(t, L + 155, y + 45 + (k - (lines.length - 1) / 2) * 28));
+      g.textAlign = 'center';
+    }
+    const jpg = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.9));
+    return { w: W, h: H, data: await bytes(jpg) };
+  }
+  async function compare(rows, a, b) {
+    const pages = []; for (let i = 0; i < rows.length; i += 3) pages.push(await drawCompare(rows.slice(i, i + 3), a, b));
+    return assemble(pages);
+  }
+
   async function pdf(list, project, form, note) {
     const pages = []; let start = 1;
     for (const pg of paginate(list, form === '2' ? 2 : 4)) {
       pages.push(form === '2' ? await drawTwo(pg, project, note, start) : await drawPage(pg, project)); start += pg.photos.length; }
+    return assemble(pages);
+  }
+  function assemble(pages) {
     const parts = [], offs = []; let len = 0;
     const push = x => { const u = typeof x === 'string' ? enc.encode(x) : x; parts.push(u); len += u.length; };
     const obj = (n, body, stream) => { offs[n] = len; push(`${n} 0 obj\n${body}\n`);
@@ -214,60 +255,155 @@ const Ledger = (() => {
     push(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`);
     return new Blob(parts, { type: 'application/pdf' });
   }
-  return { xlsx, pdf, day, esc };
+  return { xlsx, pdf, compare, day, esc };
 })();
 
-// ---------- 사진대지 화면 ----------
+// ---------- 사진대지 창 (역별 목록 / 역 비교) ----------
 const LedgerUI = (() => {
   const el = id => document.getElementById(id);
-  let items = [], off = new Set();
-  async function render() {
-    const all = await allPhotos(), date = el('ldDate').value;
-    const dayList = all.filter(p => Ledger.day(p.takenAt) === date).sort((a, b) => a.takenAt - b.takenAt);
-    items = dayList.filter(p => p.blob);
-    const lost = dayList.length - items.length;
-    el('ldNote').textContent = `${items.length}장` + (lost ? ` (업데이트 전에 올려 폰에서 지워진 ${lost}장은 넣을 수 없어요)` : '');
-    const box = el('ldList'); box.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src)); box.innerHTML = '';
-    items.forEach(p => {
-      const d = document.createElement('div'); d.className = 'ld-item';
-      d.innerHTML = `<label class="ld-check"><input type="checkbox" ${off.has(p.id) ? '' : 'checked'}> 넣기 · ${Ledger.esc(p.fac)}</label><img alt="">`;
-      d.querySelector('img').src = URL.createObjectURL(p.blob);
-      d.querySelector('input').onchange = e => e.target.checked ? off.delete(p.id) : off.add(p.id);
-      for (const [key, hint] of [['title', '제목 (같은 제목끼리 한 장에 묶음)'], ['desc', '간단한 설명']]) {
-        const i = document.createElement('input'); i.type = 'text'; i.placeholder = hint; i.value = p[key] || '';
-        i.oninput = () => { p[key] = i.value; save(p.id, key, i.value); };
-        d.appendChild(i);
-      }
-      box.appendChild(d);
-    });
-  }
-  // 업로드 상태를 덮어쓰지 않도록 최신 기록에 해당 항목만 저장
-  const save = (id, key, value) => tx('readwrite', s => { const r = s.get(id); r.onsuccess = () => { if (r.result) { r.result[key] = value; s.put(r.result); } }; });
+  const NONE = '역 미지정';
+  let tab = 'list', station = null, items = [], off = new Set(), urls = [], rows = [], version = 0;
 
+  const stationOf = p => settings.stations.includes(p.station) ? p.station : NONE;
+  const comments = () => { try { return JSON.parse(localStorage.getItem('comments')) || {}; } catch (e) { return {}; } };
+  const titleKey = () => 'title:' + station;
+  const titleNow = () => (localStorage.getItem(titleKey()) || '').trim() || (station === NONE ? '시공사진' : station + ' 시공사진');
+  // 업로드 상태를 덮어쓰지 않도록 최신 기록에 해당 항목만 저장
+  const save = (id, patch) => tx('readwrite', s => { const r = s.get(id); r.onsuccess = () => { if (r.result) s.put({ ...r.result, ...patch }); }; });
+  const node = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  const img = blob => { const i = node('img'); const u = URL.createObjectURL(blob); urls.push(u); i.loading = 'lazy'; i.src = u; return i; };
+  const select = (values, value, onchange) => { const s = node('select'); values.forEach(v => s.add(new Option(v, v))); s.value = value; s.onchange = () => onchange(s.value); return s; };
+
+  async function render() {
+    if (el('ledger').classList.contains('hidden')) return;
+    const mine = ++version, all = await allPhotos();
+    if (mine !== version) return;
+    urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+    el('tabList').classList.toggle('on', tab === 'list'); el('tabCmp').classList.toggle('on', tab === 'cmp');
+    el('paneStations').classList.toggle('hidden', !(tab === 'list' && !station));
+    el('paneStation').classList.toggle('hidden', !(tab === 'list' && station));
+    el('paneCmp').classList.toggle('hidden', tab !== 'cmp');
+    if (tab === 'cmp') return renderCompare(all);
+    if (!station) return renderStations(all);
+    renderStation(all);
+  }
+
+  function renderStations(all) {
+    const box = el('stationList'); box.innerHTML = '';
+    const names = [...settings.stations]; if (all.some(p => p.blob && stationOf(p) === NONE)) names.push(NONE);
+    for (const name of names) {
+      const n = all.filter(p => p.blob && stationOf(p) === name).length;
+      const b = node('button', 'ld-station'); b.append(node('span', '', name), node('span', 'num', n + '장 ›'));
+      b.onclick = () => { station = name; off = new Set(); history.pushState({ ld: 2 }, ''); render(); };
+      box.appendChild(b);
+    }
+  }
+
+  function renderStation(all) {
+    const date = el('ldDate').value, order = settings.facs;
+    const rank = f => { const i = order.indexOf(f); return i < 0 ? order.length : i; };
+    items = all.filter(p => p.blob && stationOf(p) === station && (!date || Ledger.day(p.takenAt) === date))
+      .sort((a, b) => rank(a.fac) - rank(b.fac) || a.takenAt - b.takenAt);
+    el('ldName').textContent = `${station} · ${items.length}장`;
+    el('ldTitle').placeholder = titleNow(); el('ldTitle').value = localStorage.getItem(titleKey()) || '';
+    const box = el('ldList'); box.innerHTML = '';
+    let fac = null;
+    for (const p of items) {
+      if (p.fac !== fac) { fac = p.fac; box.appendChild(node('h3', '', `${fac} (${items.filter(x => x.fac === fac).length})`)); }
+      const d = node('div', 'ld-item');
+      const label = node('label', 'ld-check'), check = node('input'); check.type = 'checkbox'; check.checked = !off.has(p.id);
+      check.onchange = () => check.checked ? off.delete(p.id) : off.add(p.id);
+      label.append(check, ` 넣기 · ${Ledger.day(p.takenAt)}`);
+      const desc = node('input'); desc.type = 'text'; desc.placeholder = '설명'; desc.value = p.desc || '';
+      desc.oninput = () => { p.desc = desc.value; save(p.id, { desc: desc.value }); };
+      const move = node('div', 'row');
+      move.append(
+        select([...settings.stations, NONE], stationOf(p), v => save(p.id, { station: v === NONE ? '' : v }).then(render)),
+        select([...new Set([...settings.facs, p.fac])], p.fac, v => save(p.id, { fac: v }).then(render)));
+      const del = node('button', 'ld-del', '삭제');
+      del.onclick = async () => { if (confirm('이 사진을 폰에서 삭제할까요? (이미 올라간 드라이브 사진은 남아요)')) { await delPhoto(p.id); render(); refresh(); } };
+      move.appendChild(del);
+      d.append(label, img(p.blob), desc, move);
+      box.appendChild(d);
+    }
+    if (!items.length) box.appendChild(node('p', 'hint', '사진이 없어요.'));
+  }
+
+  // 같은 시설물끼리 찍은 순서대로 짝짓기. 사진을 바꿔 고를 수 있음
+  function renderCompare(all) {
+    const a = el('cmpA').value, b = el('cmpB').value, box = el('cmpList'); box.innerHTML = ''; rows = [];
+    if (a === b) { box.appendChild(node('p', 'hint', '서로 다른 역을 골라주세요.')); return; }
+    const facs = el('cmpFac').value ? [el('cmpFac').value] : settings.facs;
+    const of = (st, fac) => all.filter(p => p.blob && p.station === st && p.fac === fac).sort((x, y) => x.takenAt - y.takenAt);
+    const notes = comments();
+    for (const fac of facs) {
+      const la = of(a, fac), lb = of(b, fac), n = Math.max(la.length, lb.length);
+      for (let i = 0; i < n; i++) {
+        const row = { fac, a: la[i], b: lb[i] }, d = node('div', 'ld-item'), pair = node('div', 'ld-pair');
+        d.appendChild(node('h3', '', `${fac} ${i + 1}`));
+        const key = () => `${row.a ? row.a.id : '-'}|${row.b ? row.b.id : '-'}`;
+        const text = node('textarea', 'ld-comment'); text.placeholder = '비교 코멘트';
+        const load = () => { row.comment = comments()[key()] || ''; text.value = row.comment; };
+        text.oninput = () => { row.comment = text.value; const c = comments(); c[key()] = text.value; localStorage.setItem('comments', JSON.stringify(c)); };
+        for (const [side, st, list] of [['a', a, la], ['b', b, lb]]) {
+          const cell = node('div'); cell.appendChild(node('p', 'hint', st));
+          if (!row[side]) { cell.appendChild(node('div', 'ld-empty', '사진 없음')); pair.appendChild(cell); continue; }
+          let shown = img(row[side].blob); cell.appendChild(shown);
+          if (list.length > 1) {
+            const pick = node('select'); list.forEach((p, k) => pick.add(new Option(`${k + 1}번 사진`, k))); pick.value = i;
+            pick.onchange = () => { row[side] = list[pick.value]; const next = img(row[side].blob); shown.replaceWith(next); shown = next; load(); };
+            cell.appendChild(pick);
+          }
+          pair.appendChild(cell);
+        }
+        load(); d.append(pair, text); box.appendChild(d); rows.push(row);
+      }
+    }
+    if (!rows.length) box.appendChild(node('p', 'hint', '두 역 모두 해당 사진이 없어요.'));
+  }
+
+  function download(blob, name) {
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast('다운로드 폴더에 저장했어요', false);
+  }
   async function make(kind) {
-    const list = items.filter(p => !off.has(p.id));
+    const title = titleNow();
+    const list = items.filter(p => !off.has(p.id)).map(p => ({ ...p, title }));
     if (!list.length) return toast('넣을 사진이 없어요', false);
     toast('사진대지 만드는 중…', false);
-    try {
-      const blob = await Ledger[kind](list, el('project').value.trim(), el('ldForm').value, el('note').value.trim());
-      const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-      a.download = `사진대지_${el('ldDate').value}.${kind}`; a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-      toast('다운로드 폴더에 저장했어요', false);
-    } catch (e) { console.warn(e); toast('만들기 실패: ' + e.message, false); }
+    try { download(await Ledger[kind](list, el('project').value.trim(), el('ldForm').value, el('note').value.trim()), `사진대지_${station}_${el('ldDate').value || Ledger.day(Date.now())}.${kind}`); }
+    catch (e) { console.warn(e); toast('만들기 실패: ' + e.message, false); }
   }
+  async function makeCompare() {
+    if (!rows.length) return toast('비교할 사진이 없어요', false);
+    toast('비교표 만드는 중…', false);
+    try { download(await Ledger.compare(rows, el('cmpA').value, el('cmpB').value), `비교_${el('cmpA').value}_${el('cmpB').value}.pdf`); }
+    catch (e) { console.warn(e); toast('만들기 실패: ' + e.message, false); }
+  }
+
+  function fill() {
+    const st = settings.stations;
+    for (const [id, i] of [['cmpA', 0], ['cmpB', 1]]) {
+      const s = el(id), old = s.value; s.innerHTML = ''; st.forEach(v => s.add(new Option(v, v)));
+      s.value = st.includes(old) ? old : st[Math.min(i, st.length - 1)];
+    }
+    const f = el('cmpFac'); f.innerHTML = ''; f.add(new Option('전체 시설물', '')); settings.facs.forEach(v => f.add(new Option(v, v)));
+  }
+  function show(on) { el('ledger').classList.toggle('hidden', !on); document.body.style.overflow = on ? 'hidden' : ''; }
   function init() {
-    el('ldDate').value = Ledger.day(Date.now());
-    el('project').value = localStorage.getItem('project') || '';
-    el('project').oninput = e => localStorage.setItem('project', e.target.value);
-    el('ldDate').onchange = render;
-    el('ldForm').value = localStorage.getItem('form') || '2';
-    el('ldForm').onchange = e => localStorage.setItem('form', e.target.value);
-    el('note').value = localStorage.getItem('note') || '';
-    el('note').oninput = e => localStorage.setItem('note', e.target.value);
-    el('ldXlsx').onclick = () => make('xlsx');
-    el('ldPdf').onclick = () => make('pdf');
-    el('ledger').ontoggle = () => { if (el('ledger').open) render(); };
+    for (const [id, key, def] of [['project', 'project', ''], ['note', 'note', ''], ['ldForm', 'form', '2']]) {
+      el(id).value = localStorage.getItem(key) || def;
+      el(id).oninput = () => localStorage.setItem(key, el(id).value);
+    }
+    el('ldTitle').oninput = () => { localStorage.setItem(titleKey(), el('ldTitle').value); };
+    el('openLedger').onclick = () => { fill(); station = null; tab = 'list'; show(true); history.pushState({ ld: 1 }, ''); render(); };
+    el('ldBack').onclick = () => history.back();
+    window.addEventListener('popstate', e => { const depth = e.state && e.state.ld; if (!depth) show(false); else { if (depth === 1) station = null; render(); } });
+    const go = t => { if (station) { station = null; history.back(); } tab = t; render(); };
+    el('tabList').onclick = () => go('list'); el('tabCmp').onclick = () => go('cmp');
+    for (const id of ['ldDate', 'cmpA', 'cmpB', 'cmpFac']) el(id).onchange = render;
+    el('ldXlsx').onclick = () => make('xlsx'); el('ldPdf').onclick = () => make('pdf'); el('cmpPdf').onclick = makeCompare;
   }
   return { init, render };
 })();
