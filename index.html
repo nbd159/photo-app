@@ -42,7 +42,7 @@
   .fac:disabled{opacity:.35}
   .fac:not(:disabled):active{border-color:var(--orange);background:#3a2a1e}
   .hint{font-size:13px;color:var(--sub);margin:8px 0 0}
-  input[type=text],input[type=url],textarea{width:100%;background:var(--card2);color:var(--text);border:1px solid var(--line);
+  select,input[type=date],input[type=text],input[type=url],textarea{width:100%;background:var(--card2);color:var(--text);border:1px solid var(--line);
     border-radius:10px;padding:12px;font:inherit;font-size:15px}
   textarea{min-height:200px}
   .stat{display:grid;grid-template-columns:7.5em 1fr 4.5em;gap:8px;align-items:center;font-size:14px;margin:7px 0}
@@ -58,6 +58,9 @@
   .toast.show{transform:translateX(-50%) translateY(0)}
   .toast span,.toast button{white-space:nowrap}
   .toast button{color:var(--orange);font-weight:700;background:none;padding:4px}
+  .ld-item{border-top:1px solid var(--line);padding:12px 0;display:flex;flex-direction:column;gap:8px}
+  .ld-item img{width:100%;max-height:200px;object-fit:contain;background:var(--card2);border-radius:10px}
+  .ld-check{margin:0;font-size:14px;color:var(--text)}
   .hidden{display:none}
 </style>
 </head>
@@ -82,9 +85,23 @@
   <!-- 2. 시설물 선택 = 저장 -->
   <section class="card">
     <h2>시설물 선택 (누르면 바로 저장)</h2>
-    <input type="text" id="memo" placeholder="메모 (선택) 예: 장하역 상선 STA 12+340">
+    <input type="text" id="memo" placeholder="위치 예: 장하역 상선 STA 12+340">
+    <select id="work" style="margin-top:8px"><option>설치</option><option>점검</option><option>시험</option><option>철거</option><option>작업</option></select>
+    <p class="hint">위치와 작업구분은 바꾸기 전까지 다음 사진에도 유지돼요.</p>
     <div class="grid" id="facGrid" style="margin-top:10px"></div>
     <p class="hint">저장한 사진은 인터넷이 연결되면 드라이브 「사진분류APP / 시설물」 폴더로 자동 업로드돼요.</p>
+  </section>
+
+  <!-- 사진대지 -->
+  <section class="card">
+    <details id="ledger">
+      <summary>📄 사진대지 만들기</summary>
+      <label>공사명 (선택)</label><input type="text" id="project">
+      <label>촬영일</label><input type="date" id="ldDate">
+      <p class="hint" id="ldNote"></p>
+      <div id="ldList"></div>
+      <div class="row"><button class="btn main" id="ldXlsx">엑셀 저장</button><button class="btn main" id="ldPdf">PDF 저장</button></div>
+    </details>
   </section>
 
   <!-- 3. 학습용 사진 현황 -->
@@ -111,6 +128,7 @@
 
 <div class="toast" id="toast"><span id="toastText"></span><button id="toastUndo">되돌리기</button></div>
 
+<script src="ledger.js"></script>
 <script>
 const DEFAULT_FAC = ['끌림검지장치','분기기히팅장치','터널경보장치','레일본드','KTCS-1','폐색제어장치','AF궤도회로','임펄스궤도회로','선로전환기','신호기'];
 const GOAL = 20;
@@ -196,18 +214,20 @@ function updateFacButtons(){ document.querySelectorAll('.fac').forEach(b => b.di
 let lastSaved = [];
 async function saveTo(fac){
   if (!selected.length) return;
-  const memo = $('memo').value.trim();
+  const memo = $('memo').value.trim(), work = $('work').value;
+  const title = `${fac} ${work}`, desc = `${memo ? memo + ' ' : ''}${fac} ${work === '작업' ? '' : work + ' '}작업`;
   lastSaved = [];
   for (let i = 0; i < selected.length; i++){
     const s = selected[i];
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
     const name = `${fac}_${stamp(s.takenAt)}_${id.slice(-4)}.jpg`;
-    await putPhoto({ id, fac, name, memo, takenAt: s.takenAt, status: 'pending', blob: s.blob });
+    await putPhoto({ id, fac, name, memo, loc: memo, title, desc, takenAt: s.takenAt, status: 'pending', blob: s.blob });
     lastSaved.push(id);
   }
   toast(`${fac}에 ${selected.length}장 저장`, true);
-  selected = []; $('memo').value = ''; showPreview();
+  selected = []; showPreview();
   await refresh(); sync();
+  if ($('ledger').open) LedgerUI.render();
 }
 
 async function undo(){
@@ -217,6 +237,7 @@ async function undo(){
   lastSaved = [];
   toast(n ? `${n}장 저장 취소` : '이미 업로드돼서 취소 못 했어요', false);
   refresh();
+  if ($('ledger').open) LedgerUI.render();
 }
 
 // ---------- 현황 ----------
@@ -254,8 +275,8 @@ async function sync(manual){
     try{
       const r = await post({ action: 'upload', facility: p.fac, name: p.name, memo: p.memo, data: await blobToBase64(p.blob) });
       if (!r.ok) throw new Error(r.error);
-      p.status = 'done'; p.fileId = r.id; delete p.blob; // 올린 사진은 폰 공간 확보를 위해 지움 (기록만 남김)
-      await putPhoto(p); ok++;
+      // 사진은 사진대지에 쓰도록 폰에 남김. 업로드 중 수정한 내용은 유지
+      await tx('readwrite', s => { const q = s.get(p.id); q.onsuccess = () => { if (q.result) s.put({ ...q.result, status: 'done', fileId: r.id }); }; }); ok++;
     }catch(e){ fail++; console.warn(e); if (!navigator.onLine) break; }
     refresh();
   }
@@ -281,6 +302,11 @@ function msg(t){ $('syncMsg').textContent = t; }
   $('scriptUrl').value = settings.url;
   $('facList').value = settings.facs.join('\n');
   renderFacButtons(); refresh();
+  LedgerUI.init();
+  $('memo').value = localStorage.getItem('loc') || '';
+  $('work').value = localStorage.getItem('work') || '설치';
+  $('memo').oninput = () => localStorage.setItem('loc', $('memo').value);
+  $('work').onchange = () => localStorage.setItem('work', $('work').value);
   if (!settings.url) $('settings').open = true;
 
   $('btnCamera').onclick = () => $('fileCamera').click();
