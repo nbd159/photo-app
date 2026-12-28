@@ -1,6 +1,6 @@
 // 오프라인(터널)에서도 앱이 열리도록 앱 파일을 캐시
-const CACHE = 'photo-app-v3.2';
-const FILES = ['./', './index.html', './ledger.js', './manifest.json', './icon-192.png', './icon-512.png'];
+const CACHE = 'photo-app-v3.3';
+const FILES = ['./', './index.html', './ledger.js', './manifest.json', './icon-192-v2.png', './icon-512-v2.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))));
